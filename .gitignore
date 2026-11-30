@@ -48,8 +48,6 @@ archive/
 research/
 
 # ---------- 杂项 ----------
-# 根目录疑似误生成的 WinTree 目录清单（确认后可删除）
-/1
 node_modules/
 Thumbs.db
 desktop.ini
