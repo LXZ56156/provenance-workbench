@@ -1,0 +1,13 @@
+{
+ "schema_version": 1,
+ "updated_at_utc": "2026-10-29T00:00:00Z",
+ "performers": [
+  "Ana Foxxx"
+ ],
+ "notes": [
+  "Suppress candidates whose catalog cast contains these performers. The user confirmed no segment in the current My Twitter collection features Ana Foxxx.",
+  "This is a display/ranking blocklist, not a cloud or archive action. Every suppressed candidate is counted in the task result (quality_excluded) and can be audited.",
+  "Remove a name here to restore those candidates; no label or cloud state is changed."
+ ],
+ "cloud_writes": 0
+}

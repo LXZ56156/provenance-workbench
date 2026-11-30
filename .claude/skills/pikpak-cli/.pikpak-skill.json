@@ -1,0 +1,10 @@
+{
+  "name": "pikpak-cli",
+  "version": "A294C0E6A91D944BA6ECA2A06A936C3B",
+  "cli_version": "v0.6.0",
+  "source": "https://download.mypikpak.com/cli/pikpak.skill",
+  "installed_at": "2026-11-17T22:34:57.324195Z",
+  "files": {
+    "SKILL.md": "6c39cf72ec246c1f6946eaaab775216af0969502920bf9c1a1d8d8b7b102d363"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pikpak.local/schemas/research-visual-result.schema.json",
+  "title": "Research visual decision",
+  "type": "object",
+  "required": [
+    "schema_version", "task_id", "run_id", "worker_id", "candidate_id",
+    "decision", "dimensions", "strong_matches", "key_conflicts",
+    "target_frame_refs", "candidate_image_refs", "evidence_refs", "summary"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "task_id": { "type": "string" },
+    "run_id": { "type": "string" },
+    "worker_id": { "type": "string" },
+    "candidate_id": { "type": "string" },
+    "candidate_url": { "type": ["string", "null"] },
+    "decision": {
+      "enum": ["visual_confirmed", "visual_rejected", "visual_inconclusive", "visual_capability_blocked"]
+    },
+    "dimensions": {
+      "type": "object",
+      "required": ["face", "hair", "makeup", "clothing", "body", "pose", "scene", "props", "camera"],
+      "additionalProperties": {
+        "type": "object",
+        "required": ["status", "notes"],
+        "properties": {
+          "status": { "enum": ["match", "conflict", "unknown"] },
+          "notes": { "type": "string" }
+        },
+        "additionalProperties": true
+      }
+    },
+    "strong_matches": { "type": "integer", "minimum": 0 },
+    "key_conflicts": { "type": "integer", "minimum": 0 },
+    "target_frame_refs": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "candidate_image_refs": { "type": "array", "items": { "type": "string" } },
+    "evidence_refs": { "type": "array", "items": { "type": "string" } },
+    "summary": { "type": "string" },
+    "error_code": { "type": ["string", "null"] },
+    "decided_at_utc": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": true
+}

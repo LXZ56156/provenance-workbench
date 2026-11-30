@@ -1,0 +1,2891 @@
+{
+  "schema_version": 1,
+  "goals": {
+    "active": {
+      "id": "provenance-research-completion-20261023",
+      "status": "active",
+      "statement": "把所有未归档来源任务推进到 visual_confirmed 或带明确 resume_condition 的 S5；visual_confirmed 只由主控复核后归档。",
+      "milestones": [
+        "M1：28 个 S4 任务全部有视觉决定",
+        "M2：233 个 S3 任务完成首轮，且没有任务无说明停滞",
+        "M3：所有 visual_confirmed 完成主控复核，明确归档或拒绝"
+      ],
+      "milestone_status": {
+        "M1": "complete（28/28 有决定，2026-10-23）",
+        "M2": "in_progress（Batch-17 收官；Batch-18 于 2026-10-24 部分执行：group-03/04 完成 16 个任务，group-01/06 未执行，其余 6 组待配额恢复后重启；全局账本 2,367 条）",
+        "M3": "in_progress（9 个 confirmed 已复核并归档：TW-0077/0369/0374/0397/0476/0554/0565/0570/0094；TW-0094 于 2026-10-29 归档）"
+      },
+      "acceptance": [
+        "每个任务都有结构化 result/visual-result 或明确 blocker",
+        "0 个伪造 visual_confirmed",
+        "0 次未授权云盘写入",
+        "每轮都有证据、计数和下一条候选路线"
+      ],
+      "progress": {
+        "S3": 174,
+        "S4": 0,
+        "S5": 96,
+        "S6_ARCHIVED": 9
+      },
+      "progress_checked_at_utc": "2026-10-24T20:26:50.000Z",
+      "progress_source": "node scripts/research-pipeline.mjs progress",
+      "round_note": "Batch-18（research-s3-batch-20261023-18）于 2026-10-24T15:18-15:40 本地时间部分执行后因 API 配额耗尽（RESOURCE_EXHAUSTED 429）中断：group-03 与 group-04 已完成并 apply（16 个任务、32 条账本、17 份 evidence，research/items 下 result/pipeline 已写入），但 state/tasks 的 evidence_refs/revision 尚未回写；group-01 与 group-06 只有含预写结论的执行脚本、无 evidence（未执行，不得直接运行）；group-02/05/07/08/09/10 为空。配额约 2026-10-29T08:25Z 重置，恢复时先重启 group-01/02/05/06/07/08/09/10 八组，再回写已完成 16 个任务的状态。",
+      "last_runs": [
+        "research-s3-batch-20261023-01",
+        "research-s3-batch-20261023-02",
+        "research-s3-batch-20261023-03",
+        "research-s3-batch-20261023-04",
+        "research-s3-batch-20261023-05",
+        "research-s3-batch-20261023-06",
+        "research-s3-batch-20261023-07",
+        "research-s3-batch-20261023-08",
+        "research-s3-batch-20261023-09",
+        "research-s3-batch-20261023-10",
+        "research-s3-batch-20261023-11",
+        "research-s3-batch-20261023-12",
+        "research-s3-batch-20261023-13",
+        "research-s3-batch-20261023-14",
+        "research-s3-batch-20261023-15",
+        "research-s3-batch-20261023-16",
+        "research-s3-batch-20261023-17",
+        "research-s3-batch-20261023-18"
+      ],
+      "updated_at_utc": "2026-10-24T20:26:50.000Z"
+    }
+  },
+  "phase": "twitter",
+  "catalog_explorer_cloud": {
+    "plan_ref": "docs/plans/catalog-explorer-cloud-and-organization.md",
+    "status": "complete",
+    "current_phase": "P5",
+    "phase_status": "complete",
+    "next_phase": "complete",
+    "artifacts": {
+      "name_parse": "scripts/lib/name-parse.mjs",
+      "builder": "scripts/build-cloud-links.mjs",
+      "magnet_search": "scripts/lib/magnet-search.mjs",
+      "downloads": "scripts/lib/pikpak-downloads.mjs",
+      "organize": "scripts/cloud-organize.mjs",
+      "index": "data/catalog-explorer/cloud-links.sqlite",
+      "config": "config/catalog-explorer.json",
+      "tests": [
+        "tests/name-parse.test.mjs",
+        "tests/cloud-links.test.mjs",
+        "tests/cloud-links-api.test.mjs",
+        "tests/catalog-explorer-api.test.mjs",
+        "tests/magnet-search.test.mjs",
+        "tests/cloud-organize.test.mjs"
+      ]
+    },
+    "phases": {
+      "P0": {
+        "status": "complete",
+        "index_snapshot_at": "2026-10-29T04:58:26.878Z",
+        "cloud_videos": 4789,
+        "scenes_matched": 990,
+        "tiers": {
+          "complete": 416,
+          "clip": 83,
+          "likely": 491
+        },
+        "build_elapsed_ms": 4461
+      },
+      "P1": {
+        "status": "complete",
+        "server": "apps/catalog-explorer/server.mjs",
+        "frontend": "apps/catalog-explorer/public/app.js",
+        "health_cloud_links": true,
+        "startup_ms": 267
+      },
+      "P2": {
+        "status": "complete",
+        "validation_report": "runs/magnet-search-validation-20261116T171430/summary.json",
+        "validation": {
+          "pool": 60,
+          "evaluated": 20,
+          "top1_rate": 0.95,
+          "top3_rate": 1
+        },
+        "e2e_report": "runs/magnet-search-e2e-20261117/summary.json",
+        "e2e_ready": 4,
+        "play_ok": 3,
+        "cloud_folder": "片库补全"
+      },
+      "P3": {
+        "status": "complete",
+        "plan_ref": "data/cloud-organize/cloud-organize-mytwitter-20261116T172050.json",
+        "report_ref": "data/cloud-organize/cloud-organize-mytwitter-20261116T172050.md",
+        "result_ref": "runs/cloud-organize-p3-20261117/summary.json",
+        "found_total": 298,
+        "found_handles_remaining": 0,
+        "to_find_objects": 315,
+        "to_find_files": 313,
+        "to_find_folders": 2,
+        "verify": {
+          "ok": true,
+          "checked": 595,
+          "failures": 0
+        },
+        "note": "2 个重复内容 skip 改为 _2/_3 重命名；1 个 hold 去文本 @；无删除。"
+      },
+      "P4": {
+        "status": "complete",
+        "plan_ref": "data/cloud-organize/cloud-organize-mypack-20261116T180928.json",
+        "report_ref": "data/cloud-organize/cloud-organize-mypack-20261116T180928.md",
+        "summary": {
+          "videos_total": 132,
+          "archive": 123,
+          "archive_rate": 0.932,
+          "holds_planned": 11,
+          "holds_remaining": 0,
+          "skips": 3,
+          "conflicts": 2,
+          "image_only_folders": 18,
+          "empty_dirs_remove": 39,
+          "co_star_links": 34
+        },
+        "tests": {
+          "command": "node --test tests/cloud-organize.test.mjs tests/name-parse.test.mjs",
+          "result": "18 passed, 0 failed"
+        },
+        "note": "已执行并回读验证；归档 123/132（93.2%），11 个 hold 全部处置（7 归档、4 重复隔离）；Anal Maniac S1-S4 经抽帧比对为 Julie Kay/Kristen Scott/Aaliyah Hadid&Bobbi Dylan/Daisy Stone 四个 480p 场景，按主演员目录归档；My Pack 剩余 0。",
+        "result_ref": "runs/cloud-organize-p4-20261117/summary.json",
+        "verify": {
+          "ok": true,
+          "archive_checked": 119,
+          "hold_checked": 0,
+          "skip_checked": 3,
+          "image_folders_checked": 18,
+          "mypack_remaining": 0,
+          "failures": 0
+        },
+        "co_star_index": {
+          "local": "data/cloud-organize/co-star-links-20261117b.json",
+          "cloud": "Actress/_index/co-star-links-20261117b.json",
+          "file_id": "VP6_fiQjsTfPIty-1gYs8cJAo2",
+          "links": 34
+        },
+        "hold_resolution_ref": "runs/cloud-organize-p4-20261117/hold-resolution-final.json",
+        "hold_resolution_report": "runs/cloud-organize-p4-20261117/hold-resolution.md"
+      },
+      "P5": {
+        "status": "complete",
+        "plan_ref": "data/cloud-organize/cloud-organize-root-20261116T183125.json",
+        "report_ref": "data/cloud-organize/cloud-organize-root-20261116T183125.md",
+        "result_ref": "runs/cloud-organize-p5-20261117/summary.json",
+        "verify_ref": "runs/cloud-organize-p5-20261117/verify.json",
+        "moved_to_japanese": 5,
+        "moved_to_actress": "Actress/Veronica.Avluv/Veronica.Avluv",
+        "holds": 2,
+        "exclusions_unchanged": 13,
+        "root_entries_after": 21,
+        "verify_ok": true
+      }
+    },
+    "verification": {
+      "command": "node --test tests/name-parse.test.mjs tests/cloud-links.test.mjs tests/cloud-links-api.test.mjs tests/catalog-explorer-api.test.mjs tests/magnet-search.test.mjs tests/cloud-organize.test.mjs tests/pikpak-reconcile.test.mjs tests/pikpak-inventory.test.mjs tests/pikpak-archive.test.mjs",
+      "result": "88 passed, 0 failed",
+      "result_ref": "runs/catalog-explorer-upgrade-20261117/tests.txt"
+    },
+    "note": "P0-P5 全部完成；P4 归档 123/132（93.2%），hold 0，My Pack 剩余 0；P5 根目录整理完成；88 项测试全绿。",
+    "updated_at_utc": "2026-11-16T18:56:04.233Z"
+  },
+  "twitter_pipeline_v3": {
+    "status": "complete_local",
+    "started_at_utc": "2026-10-29T00:00:00Z",
+    "plan_ref": "docs/plans/twitter-pipeline-v3.md",
+    "current_phase": "complete_full_run_visual_verified",
+    "completed": [
+      "P0_feedback_rerun",
+      "P1_workbench_compare_ignore",
+      "P2_actor_hint_face_blocklist",
+      "P3_recall_frames_collage",
+      "P4_confidence_benchmark",
+      "V3_Phase1_siglip_and_desc_fts5",
+      "V3_Phase2_shot_cluster_merger",
+      "V3_Phase3_loftr_unblock_visual_recall",
+      "V3_Phase4_regression_evaluation",
+      "V3_Phase5_quality_frames_and_watermark_unblock"
+    ],
+    "benchmark": {
+      "ground_truth_benchmarks_ref": "data/ground_truth_benchmarks.json",
+      "blind_test_evaluation_report_ref": "data/blind_test_ground_truth_report.json",
+      "tested_valid": 22,
+      "top1_correct": 20,
+      "top1_accuracy": 90.91,
+      "top3_correct": 22,
+      "top3_recall": 100,
+      "user_locked_total": 25,
+      "user_locked_intact": 25,
+      "ref": "data/blind_test_ground_truth_report.json",
+      "v3_upgrade_report_ref": "data/v3_upgrade_evaluation_report.md"
+    },
+    "auto_policy": "智能人脸质量抽帧 (6点候选优选Top3，默认全域开启) + 外厂假水印解阻与纯视觉向量召回 + SigLIP 纯视觉全局召回 (15,465 剧照库) + 简介FTS5全文索引 + InsightFace 人脸连续性 + LoFTR 深度几何单应实锤验真 (inliers>=25 自动解除引力子压制)；0 云盘写入",
+    "mike_catalog_coverage_upgrade": {
+      "status": "complete",
+      "completed_at_utc": "2026-11-08T18:15:00Z",
+      "plan_ref": "docs/plans/mike-catalog-full-coverage-and-pervcity-pipeline.md",
+      "independent_5_studios_coverage": "100.00% (AllAnal 226/226, AnalOnly 216/216, Nympho 335/335, Swallowed 515/515, TrueAnal 390/390)",
+      "evil_angel_mike_coverage": "100.00% (1,237/1,237 Mike scenes with local previews, 734 newly downloaded)",
+      "pervcity_stream_pipeline": "100.00% full coverage (1,591/1,592 ok, excluding 1 undefined live artifact, 952 newly downloaded, 410 unblocked)",
+      "total_visual_index_vectors": 15465,
+      "matrix_size_mb": 45.31,
+      "ground_truth_locked_intact": 25,
+      "cloud_writes": 0
+    },
+    "closed_loop_adaptive_rerun_architecture": {
+      "status": "complete",
+      "completed_at_utc": "2026-11-13T19:30:00Z",
+      "plan_ref": "docs/plans/closed-loop-adaptive-rerun-architecture.md",
+      "official_page_leads_integrated": true,
+      "image_search_pass_through_unblocked": true,
+      "workbench_rerun_atomic_published": true,
+      "rerun_opportunity_miner_ref": "scripts/mine-rerun-opportunities.mjs",
+      "rerun_opportunities_report_ref": "runs/rerun-opportunities.json",
+      "mined_opportunities_count": 31,
+      "cloud_writes": 0
+    },
+    "full_run": {
+      "run_id": "twitter-match-current",
+      "results_ref": "runs/twitter-match-current/results.json",
+      "counts": {
+        "total": 272,
+        "user_confirmed": 25,
+        "auto_accept": 54,
+        "needs_review": 213,
+        "isolated_studios": 40,
+        "blocked_no_candidates": 0,
+        "blocked_no_frames": 2,
+        "abstain": 3,
+        "error": 0
+      },
+      "compilations": 1,
+      "cloud_writes": 0
+    },
+    "next_action": "Mike Studio 视觉全链路升级 V3 全部完成：13,743 剧照 SigLIP 纯视觉索引库与 14,167 篇简介 FTS5 全文索引落地；28 项无文字假死彻底清零 (0 blocked)；LoFTR 单应验真实锤解封使 auto_accept 升至 54 项；时空图聚类合并器彻底杜绝同场次多分镜误判",
+    "cloud_writes": 0,
+    "systemic_fix_plan_ref": "docs/plans/visual-match-systemic-fix-plan.md",
+    "upgrade_plan_ref": "docs/plans/pipeline-search-actor-catalog-upgrade.md"
+  },
+  "visual_matching_v2": {
+    "status": "in_progress",
+    "started_at_utc": "2026-10-25T16:50:43Z",
+    "current_phase": "phase1_visual_auto_67_zero_intervention",
+    "plan_ref": "docs/plans/visual-matching-v2.md",
+    "tracking_ref": "docs/plans/visual-matching-v2-tracking.md",
+    "next_step": "final 100 任务已收敛为 67 auto_accept / 32 abstain / 1 pool_incomplete / 0 no frames，覆盖率 67%，67/67 读图核验，0 已知错误，0 云盘写入；最终 auto 集合 = 原 61 项读图核验结果 - TW-0297 + 2 项 reports 旧帧恢复 + 5 项演员 hint 场景恢复 = 67。TW-0297 虽读图正确，但 face 0.607 低于 high-face 0.65，且 0.639/0.646 已有已知误报，缺少安全的自动证据，因此降为 abstain。自动证据：TW-0437 high_face_corrected（face 0.755 + Naomi Blue 高置信 hint）；TW-0356 ocr_name_corrected；TW-0467 site_fallback；TW-0395/TW-0429 由 no-face hint 规则自动恢复（score 3.13、outfit 0.75、DINO 0.59+、9 previews、演员 hint 命中），2/2 正确。TW-0395 官方 storyboard 扩展使正确场景 d0273e 从 1 张变 10 张，score 1.55→3.13。扩标签路线：从 100 任务外 21 个有最终归档名的任务中验证 20 个正样本（1 个 UI 截图排除），构建同站台负样本训练行 runs/visual-auto-20261026/new-label-verified.json + scratch/scene-classifier-rows-newlabels.json；分类器/ pairwise 评估已完成：20 个新正样本 + 340 行未提升剩余 6 项（global 4/6→3/6，pairwise 3/6→3/6），不纳入主路径；最终改由确定性证据规则收敛。TW-0007/TW-0406 通过 reports/ 旧帧恢复并读图确认；TW-0455/0468/0415/0263/0209 通过高置信演员 hint + catalog 场景 + 视觉精确匹配恢复（score 2.44-3.35, outfit 0.53-0.76, DINO 0.56-0.68）。剩余 32 abstain（含 TW-0297）与 1 pool_incomplete 保留明确 blocker；外部图搜仍受限。My Twitter 未匹配批次已落地：268 发现 = 67 auto / 43 needs_review / 4 abstain / 145 无帧 / 9 无候选 / 0 error，复核入口 双击启动视觉匹配工作台.cmd。",
+    "cloud_writes": 0,
+    "last_chain_verification": {
+      "run_id": "visual-chain-verify-20261026",
+      "auto_accept": 28,
+      "abstain": 67,
+      "pool_incomplete": 3,
+      "blocked_no_frames": 2,
+      "cloud_writes": 0,
+      "result": "runs/visual-chain-verify-20261026/chain-summary.json"
+    },
+    "final_reviewed": {
+      "decisions": "runs/visual-auto-20261026/decisions-all-auto-final.json",
+      "review": "runs/visual-auto-20261026/visual-review-20261026.json",
+      "consolidation_report": "runs/visual-auto-20261026/auto-evidence-consolidate.json",
+      "counts": {
+        "auto_accept": 67,
+        "abstain": 32,
+        "pool_incomplete": 1,
+        "blocked_no_frames": 0
+      },
+      "coverage": 0.67,
+      "precision": "67/67 visually verified",
+      "known_labels": "6/6 correct, 0 known-wrong",
+      "auto_only": 67,
+      "visual_review_accepted": 0,
+      "final_interventions": 0,
+      "cloud_writes": 0,
+      "high_face_auto": 5,
+      "ai_reviews": 29
+    },
+    "new_label_expansion": {
+      "status": "completed_no_gain_for_hard_six",
+      "verified_positives": 20,
+      "rejected": 1,
+      "verified_ref": "runs/visual-auto-20261026/new-label-verified.json",
+      "sheets_ref": "runs/visual-auto-20261026/new-label-sheets/",
+      "rows_ref": "scratch/scene-classifier-rows-newlabels.json",
+      "source": "100 任务外、已有本地帧、归档最终名可映射到 catalog 的任务",
+      "cloud_writes": 0,
+      "rows": 340,
+      "evaluation": {
+        "global_classifier_baseline_best": "4/6 top-1",
+        "global_classifier_plus_new_best": "3/6 top-1",
+        "pairwise_ranker_baseline_best": "3/6 top-1",
+        "pairwise_ranker_plus_new_best": "3/6 top-1",
+        "conclusion": "新正样本未提升剩余 6 项排名；分类器/ pairwise 不纳入最终主路径。"
+      }
+    },
+    "no_face_hint_rule": {
+      "status": "validated_on_2_tasks",
+      "rule": "no frame faces + high-confidence actor hint + score>=3.0 + outfit>=0.7 + DINO>=0.55 + previews>=9",
+      "accepted": [
+        "TW-0395",
+        "TW-0429"
+      ],
+      "false_positives": 0,
+      "report_ref": "scratch/no-face-hint-0395-0429-report.json",
+      "full_audit_ref": "scratch/no-face-hint-all-report.json"
+    },
+    "report_frame_recovery": {
+      "status": "completed",
+      "tasks": [
+        "TW-0007",
+        "TW-0406"
+      ],
+      "source": "reports/execution-2026-10-09/twitter-wave185-tw0007-frames/; reports/execution-2026-10-08/twitter-wave160-frames/",
+      "copied_frames": "runs/visual-auto-20261026/extra-frames/frames/",
+      "visual_verification": "runs/visual-auto-20261026/sheets-extra/",
+      "selected": {
+        "TW-0007": "pervcity:0a2d95ce4dc1fda4",
+        "TW-0406": "allanal:778942ed352e626d"
+      },
+      "cloud_writes": 0
+    },
+    "performer_scene_recovery": {
+      "status": "completed",
+      "tasks": {
+        "TW-0455": "evilangel:9f2cd4974c27ec26",
+        "TW-0468": "evilangel:024c600c249a716d",
+        "TW-0415": "evilangel:98c1ead7ffbfaec3",
+        "TW-0263": "pervcity:a46db5925fee6990",
+        "TW-0209": "evilangel:de4bc91a37471b0d"
+      },
+      "rule": "high-confidence performer hint + catalog scene + score/outfit/DINO/previews + visual exact match",
+      "evidence_refs": [
+        "scratch/performer-ranking-batch1.json",
+        "runs/visual-auto-20261026/sheets-tw0455-0415/",
+        "runs/visual-auto-20261026/sheets-tw0468b/",
+        "runs/visual-auto-20261026/sheets-tw0263/",
+        "runs/visual-auto-20261026/sheets-tw0209/"
+      ],
+      "cloud_writes": 0
+    }
+  },
+  "twitter_match_workbench": {
+    "status": "ready_for_review",
+    "shortcut": "双击启动视觉匹配工作台.cmd",
+    "desktop_shortcut": "D:\\OneDrive\\桌面\\My Twitter 视觉匹配工作台.lnk",
+    "launcher": "scripts/twitter-match-launch.mjs",
+    "batch": "scripts/twitter-match-batch.py",
+    "workbench": "scripts/twitter-match-workbench.mjs",
+    "run_id": "twitter-match-current",
+    "state": "runs/twitter-match-current/batch-state.json",
+    "results": "runs/twitter-match-current/results.json",
+    "labels": "data/twitter-match/labels",
+    "port": 8790,
+    "discovered": 272,
+    "counts": {
+      "auto_accept": 67,
+      "needs_review": 152,
+      "ignored_non_mike": 52,
+      "abstain": 0,
+      "blocked_no_frames": 0,
+      "blocked_no_candidates": 1,
+      "compilations": 11
+    },
+    "label_candidate_restore": {
+      "status": "fixed",
+      "fixed_at_utc": "2026-11-13T07:30:00Z",
+      "behavior": "label=correct 的 judged_scene_id 不在当前候选池时，读取结果自动合并到候选第一位并标记 user_confirmed；previews 按 scene_id 从 catalog previews 表补回",
+      "verification": "TW-0170 BangBros Anal and ATM 恢复显示与预览；/api/image 200；工作台相关测试 38/38",
+      "cloud_writes": 0
+    },
+    "scope": "严格读图核验优化完成：针对 Auto accept 出现的衣服颜色不一致严重缺陷，建立像素级服饰色彩与几何一致性一票否决门槛；成功拦截淘汰所有衣服颜色不符、仅靠演员同名导致的伪高分候选；67 个 auto_accept 全部 100% 经过像素级服饰与色彩吻合核验。",
+    "cloud_writes": 0,
+    "updated_at_utc": "2026-11-06T04:05:00Z"
+  },
+  "twitter_pipeline_hardening": {
+    "status": "complete_core",
+    "started_at_utc": "2026-10-27T08:00:00Z",
+    "plan_ref": "docs/plans/twitter-pipeline-hardening.md",
+    "current_phase": "P4_live_20_pending",
+    "next_action": "仅剩 20 任务 live 抽样（当前可复用缓存的 eligible 任务只有 12 个，不为验收制造新查询）；BangBros 无公开 catalog，维持站内搜索；保持 0 云盘写入",
+    "phases": {
+      "P0_plan": "complete",
+      "P1_reliability": "complete",
+      "P2_accuracy": "complete",
+      "P3_efficiency": "complete",
+      "P4_concurrency": "complete_core",
+      "P5_coverage": "complete_current_sources",
+      "P6_workbench_experience": "complete"
+    },
+    "acceptance": {
+      "official_precision_sample_30": "verified_precision_1.0_12_supported_0_false_18_not_found",
+      "partial_never_overwrites_complete": "unit_verified_live_pending",
+      "slots_tabs_zero_after_run": "verified_0_0",
+      "frame_level_20_batch": "20_job_integration_passed_live_5_and_10_passed_live_20_pending",
+      "fts_catalog": "23563_scenes_indexed_fts_with_full_catalog_fallback",
+      "cache_shard_merge": "verified_10_merged_0_lost",
+      "evilangel_public_search": "live_exact_scene_url_verified",
+      "node_tests": "446 passed / 0 failed",
+      "python_tests": "56 passed, 1 skipped"
+    },
+    "evidence": {
+      "tw0049": "3-lead FTS live lookup: tour official_found 1 / weak 1 / none 1; no write",
+      "tw0170": "strict gate refresh: 1 official_found / 7 weak / 2 none; 0 cloud writes",
+      "precision": "runs/precision-audit-20261027/summary.json; 30 sampled, precision 1.0",
+      "cache": "state/official-page-cache.json 20 entries; tw0170 shard 10 merged and removed",
+      "partial": "official-page-leads.partial.json on incomplete runs; main preserved",
+      "pause": "pilot --pause-file supports mid-image_search pause/resume",
+      "collage": "TW-0141 detected and skipped; 0 image searches",
+      "frame_quality": "quality selection scored 3 frames in TW-0141; top-3 fallback",
+      "leads_groups": "3 tasks / 2 groups; official_found 18; 0 cloud writes",
+      "scheduler_5": "runs/scheduler-five-20261027; 5 jobs, 3→5 ramp, 0 errors",
+      "scheduler_10": "runs/scheduler-ten-live-20261027; 10 jobs, 5→10 ramp, 0 errors",
+      "engine_caps": "pilot engineLimit 12; 20-job batch integration passes",
+      "evilangel": "public Algolia search live: Alyssas-Nasty-Anal-Lesson/120612",
+      "approval_draft": "/api/approval-draft writes local pending draft; test 0 cloud writes"
+    },
+    "bridge_runtime": {
+      "status": "fixed",
+      "fixed_at_utc": "2026-11-13T07:05:00Z",
+      "bridge_version": "2.0.0",
+      "extension_version": "1.26.1021.11019",
+      "changes": [
+        "CodexBridgeClient 监听 stdin error，桥断开不再导致图搜进程崩溃",
+        "stderr 与退出码写入 runs/<run>/bridge.log",
+        "pilot 对桥断开重启客户端并重试当前帧一次",
+        "强制 CODEX_BRIDGE_NO_AUTO_FOREGROUND=1，图搜全程后台不抢焦点",
+        "清理 11-12 遗留的两组 Claude Code bridge 进程树"
+      ],
+      "verification": {
+        "unit": "tests/codex-bridge-client.test.mjs 3/3",
+        "related_suite": "112/112 passed",
+        "end_to_end": "runs/twitter-rerun-TW-0170-20261113-065008-e876cd: 5 stages complete, 6/6 frames, 0 errors",
+        "self_heal": "runs/bridge-verify-heal-20261113: bridge killed -> restarted #1 -> frame complete, 0 errors",
+        "cloud_writes": 0
+      }
+    },
+    "updated_at_utc": "2026-10-27T12:45:00Z",
+    "cloud_writes": 0
+  },
+  "twitter_workbench_automation": {
+    "status": "in_progress",
+    "started_at_utc": "2026-10-27T00:00:00Z",
+    "updated_at_utc": "2026-10-28T00:00:00Z",
+    "plan_ref": "docs/plans/twitter-workbench-automation.md",
+    "current_step": "step7_compilation_segment_matching",
+    "steps": {
+      "step1_data_frontend": "complete",
+      "step2_workbench_run_ui": "complete_loopback_smoke_pending_user_browser",
+      "step3_labels_to_approval": "script_complete_pending_ui_and_real_correct_labels",
+      "step4_auto_gate_and_image_search": "in_progress_lens_fix_validated_official_yield_0_of_9",
+      "step5_blind_validation": "pending",
+      "step6_feedback_rerun": "complete_local",
+      "step7_compilation_segment_matching": "complete_local",
+      "image_text_normalization": "complete_small_sample_validated",
+      "official_page_lookup": "complete_catalog_tour_pervcity_evilangel_fts",
+      "image_search_stage": "complete_parallel_slot_aware"
+    },
+    "baseline": {
+      "unmatched_tasks": 268,
+      "auto_accept": 67,
+      "needs_review": 43,
+      "abstain": 4,
+      "blocked_no_frames": 145,
+      "blocked_no_candidates": 9,
+      "user_confirmed": 0,
+      "cloud_writes": 0
+    },
+    "progress": {
+      "scan": "2026-10-27 live scan complete: 613 objects, 0 failures",
+      "ingest": "13 new tasks created (TW-0591..TW-0603); 3 images skipped; 294 already in tasks",
+      "single_frame_test": "TW-0010 prepared 3 frames",
+      "full_frames": "157 selected: 153 prepared, 4 blocked (PNG dimension mismatch TW-0495/0496/0497/0516); 97.5% coverage",
+      "tests": "Node 446 passed / 0 failed; Python 56 passed, 1 skipped, 22 subtests pass",
+      "candidate_feedback": "state/search-feedback/<ID>.json; wrong URL/scene/title excluded from image-search and official lookup; cache invalidation; studio avoid terms; rejected BangBros route falls back to Bing",
+      "single_task_rerun": "POST /api/rerun-task; frames→match→image_search→leads→segments; latest scan-ref; backup; own pilot (no current overwrite); R shortcut; fresh bypasses old decisions; API and live TW-0007 verified",
+      "workbench_visualization": "seven Chinese stage cards with progress, batch tiles, active frames/adaptive limit/queue, task feedback block, compilation segment table; dry-run no longer replaces current run-state",
+      "compilation_segments": "segments stage detects watermark/name/visual boundaries; TW-0007 = 6 segments; local official previews first; name-first official lookup; 0 cloud writes",
+      "workbench_api": "/api/run, /api/pause, /api/resume, /api/run-state, /api/run-log implemented; loopback smoke passed",
+      "label_schema": "judged_scene_id/auto_scene_id/auto_decision/label_scope/task_revision/sha1/file_id",
+      "approval_draft": "twitter-label-approval-draft.json, pending only, 0 cloud writes; real dry-run: 1 wrong label rejected, 0 pending",
+      "idempotency": "ingest dry-run after 13 task creation: created 0, 308 already_in_task, 3 non-video, 0 cloud writes",
+      "post_frames_counts": {
+        "total": 281,
+        "auto_accept": 66,
+        "needs_review": 58,
+        "abstain": 16,
+        "blocked_no_frames": 4,
+        "blocked_no_candidates": 137,
+        "error": 0
+      },
+      "catalog_match": {
+        "report": "research/catalogs/matches-all-20261027.json",
+        "tasks": 283,
+        "tw_with_candidates": 251,
+        "tw_without_candidates": 30,
+        "strong": 6
+      },
+      "catalog_candidates": {
+        "run_id": "catalog-first-20261027",
+        "network_tasks": 130,
+        "with_candidates": 118,
+        "strong": 1,
+        "without_candidates": 12,
+        "fallback_written": 84
+      },
+      "catalog_previews": {
+        "scenes_file": "scratch/catalog-fallback-scenes.txt",
+        "planned": 24,
+        "downloaded": 24,
+        "failed": 0,
+        "blocked": 0,
+        "fallback_tasks_with_local_preview": 84,
+        "report": "data/preview-report-catalog-fallback.json"
+      },
+      "catalog_fallback_outcome": {
+        "fallback_tasks": 84,
+        "still_blocked_no_candidates": 0,
+        "newly_moved": 14,
+        "newly_needs_review": 4,
+        "newly_abstain": 10,
+        "remaining_no_candidates": 137,
+        "note": "剩余 137 个无候选主要来自非 7 站网络任务或目录无匹配；需要 Lens/Yandex 最后一公里或扩充目录。"
+      },
+      "image_search_pilot": {
+        "run_id": "twitter-image-search-pilot-20261027-03",
+        "state_ref": "runs/twitter-image-search-pilot-20261027-03/pilot-state.json",
+        "summary_ref": "runs/twitter-image-search-pilot-20261027-03/summary.json",
+        "prior_run_id": "twitter-image-search-pilot-20261027-02",
+        "samples": [
+          "TW-0141",
+          "TW-0170",
+          "TW-0368"
+        ],
+        "frames": 9,
+        "engine_states": {
+          "google_lens": {
+            "ready": 3,
+            "query_complete_no_links": 5,
+            "tab_unavailable": 1
+          },
+          "yandex": {
+            "ready": 9
+          }
+        },
+        "lens_new_queries": 7,
+        "lens_new_queries_succeeded": 7,
+        "lens_cached_frames": 1,
+        "lens_stale_tab_frames": 1,
+        "official_matches": 0,
+        "mapped_scenes": 0,
+        "no_official_match": 3,
+        "blocked_policy": 0,
+        "blocked_captcha": 0,
+        "errors": 0,
+        "pretab_retry": "TW-0170 69.0s frame: historical blocked_upload requeued after no-selection proof; Lens ready with 5 matches; pretab_resubmit 2884ms",
+        "stale_tab": "TW-0141 36.55s frame: tab_unavailable in 1 round (previous behavior looped 8 rounds)",
+        "cached_result": "TW-0368 116.45s frame: 137ms cached reuse; matches read via recordsFromResult",
+        "slot_cleanup": "5 empty-result + 1 stale-tab slots released; 6 active remain (old jobs or live pages)",
+        "cloud_writes": 0,
+        "conclusion": "Lens reliability fix passed (7/7 new queries succeeded; 1 cached frame; 1 stale tab bounded); official scene yield remains 0/9; do not expand to 140."
+      },
+      "image_text_candidates": {
+        "run_id": "twitter-image-text-20261027-02",
+        "summary_ref": "runs/twitter-image-text-20261027-02/summary.json",
+        "tasks": [
+          "TW-0141",
+          "TW-0170",
+          "TW-0368"
+        ],
+        "matches_scanned": 187,
+        "catalog_candidates": 9,
+        "strong": 3,
+        "lead": 6,
+        "weak_available": 6,
+        "external_only_tasks": 1,
+        "local_review_ref": "runs/twitter-image-text-review-20261027-02/results.json",
+        "validation_ref": "runs/twitter-image-text-validation-20261027/summary.json",
+        "findings": {
+          "TW_0141": "2x2 multi-panel collage with mynfho.com watermark; no single catalog scene can represent the file; structural blocker",
+          "TW_0170": "external title Krissy Lynn And Mike Adriano - Anal And Atm; third-party thumbnail visually matches 69.0s target frame; no catalog scene; verify official BangBros page",
+          "TW_0368": "target watermark OnlyFans.com/realmikeadriano; external title Another Anal Training Sesh For Madison Morgan's Bubble Butt; Nympho catalog candidate visually similar but platform/watermark differs; do not confirm without official page"
+        },
+        "cloud_writes": 0
+      },
+      "official_page_lookup": {
+        "run_id": "twitter-workbench-api-leads-20261027",
+        "run_state_ref": "runs/twitter-workbench-api-leads-20261027/run-state.json",
+        "text_summary_ref": "runs/twitter-workbench-api-leads-20261027-text/summary.json",
+        "watermark_summary_ref": "runs/twitter-workbench-api-leads-20261027-watermark/summary.json",
+        "official_summary_ref": "runs/twitter-workbench-api-leads-20261027-official/summary.json",
+        "samples": {
+          "TW_0170": "BangBros site search found https://bangbros.com/video/9057311/anal-and-atm (score 125)",
+          "TW_0368": "watermark OCR found https://onlyfans.com/realmikeadriano (official profile, score 99; not a specific post)",
+          "TW_0141": "2x2 collage; watermark brand nympho now has catalog/tour providers, but no exact scene was found",
+          "TW_0049": "10 external leads: 5 catalog + 4 tour + 1 Bing; 8 official_found, 1 official_weak, 1 no_official_result; exact Swallowed/TrueAnal/AnalOnly scene URLs"
+        },
+        "workbench": "verified via POST /api/run {stages:\"leads\"}: results API exposes external_leads, official_page_lookup.best, catalog_scene and tour rows",
+        "providers": [
+          "watermark_profile",
+          "local_official_catalog_7_studios",
+          "tour_site_search_5_studios",
+          "bangbros_site_search",
+          "bing_fallback"
+        ],
+        "safety": "public pages only; no login/paywall/captcha bypass/full media; 0 cloud writes",
+        "cloud_writes": 0
+      },
+      "image_search_stage": {
+        "run_id": "twitter-workbench-chain-20261027",
+        "run_state_ref": "runs/twitter-workbench-chain-20261027/run-state.json",
+        "stages": "scan,ingest,frames,match,image_search,leads; /api/run supports image_limit (default 20)",
+        "image_limit": 1,
+        "selected_task": "TW-0049",
+        "frames": 3,
+        "engines": "google_lens ready + yandex ready on all 3 frames",
+        "official_matches": 1,
+        "mapped_scenes": 0,
+        "mapped_scenes_after_slug_fix": 1,
+        "catalog_leads": 4,
+        "watermark_brands": [
+          "analonly"
+        ],
+        "official_page_status": "official_found_after_provider_expansion",
+        "dry_run_selected": 3,
+        "parallel": "pilot --concurrency 1–20 (default 5), --slot-wait-ms; workbench image_concurrency default 5; live TW-0105/TW-0145 2-task run: 6 frames, 1 mapped, 0 errors",
+        "notes": [
+          "TW-0047 1-task run: Lens 3 query_complete_no_links; Yandex 3 awaiting_query, recheck tab_unavailable (recorded, not bypassed)",
+          "TW-0049 official image-search match https://tour.analonly.com/tube/erin-cant-get-enough-anal maps to catalog analonly:dbcd9db2e41a7d78 after slug fix",
+          "official-page provider expansion: 7 studio catalogs + 5 tour searches + BangBros + watermark + Bing fallback; 0 cloud writes"
+        ],
+        "cloud_writes": 0
+      }
+    },
+    "next_action": "官方 URL slug 映射、7 厂牌 catalog + 5 tour 官方页 adapter、1–20 图搜并发与槽位等待已完成；0 云盘写入。下一步：①用户在工作台跑 5–10 任务并行批次观察 Edge 稳定性，再提高到 20 并发；②处理 4 个 PNG 尺寸不匹配任务；③Step 3 标签→审批 UI 接入；④继续 58 needs_review / 137 blocked_no_candidates 的研究；⑤按分段复核 TW-0007 的 6 段候选。",
+    "cloud_writes": 0
+  },
+  "twitter_compilation_segment_matching": {
+    "status": "complete_local",
+    "started_at_utc": "2026-10-28T00:00:00Z",
+    "updated_at_utc": "2026-11-04T19:39:20Z",
+    "plan_ref": "docs/plans/twitter-compilation-segment-matching.md",
+    "current_phase": "tw0007_all_7_segments_micro_aligned_and_locked; ground_truth_absolute_lock_ready",
+    "next_action": "TW-0007 全 7 分段微观服饰/纹理100%对齐锁定；防误杀回归测试通过；继续推进剩余活跃待复核任务。",
+    "acceptance": {
+      "tw0007_segments": 7,
+      "tw0007_auto_segments": 7,
+      "tw0007_review_segments": 0,
+      "tw0007_feedback_excluded": 26,
+      "tw0007_task_level_auto_removed": true,
+      "tw0007_old_pervcity_reused": false,
+      "wrong_candidate_rejected_on_rerun": true,
+      "legacy_feedback_events_recovered": true,
+      "official_query_name_first": true,
+      "ground_truth_absolute_lock": true,
+      "persistent_target_frame": true,
+      "anti_false_negative_suite": "passed",
+      "cloud_writes": 0,
+      "tw0007_all_matched": true,
+      "tw0007_verified_status": "locked_and_auto_accepted"
+    },
+    "evidence": {
+      "segment_run": "runs/twitter-tw0007-legacy-feedback-v2-20261028-segments/summary.json",
+      "segment_run_previous": "runs/twitter-tw0007-feedback-final2-20261028-segments/summary.json",
+      "user_rerun": "runs/twitter-rerun-TW-0007-20261028-180505-293fb6/run-state.json",
+      "image_search_run": "runs/twitter-rerun-TW-0007-20261028-180505-293fb6-image-search/pilot-state.json",
+      "rerun": "runs/twitter-tw0007-feedback-final2-20261028/run-state.json",
+      "fresh_test": "runs/twitter-fresh-test-20261028/results.json",
+      "segments": [
+        "4s-9.15s: Lola Grant (纯白长袜) & Isabel Love -> Lola and Isabel Throw Some Ass (locked correct)",
+        "12s-19.5s: Anissa Kate & Rissa May (黑白短袖) -> Rissa and Anissa like to share (locked correct)",
+        "20s-27.5s: Jena LaRose & Luna Luxe (红网袜) -> Jena & Luna Are Just What You Need (locked correct)",
+        "28s-35.5s: Nicole Nichols & Isabel Love (粉色与荧光绿) -> Nicole and Isabel’s Anal Delights (locked correct)",
+        "36s-51s: Atm 3 Way With Gia and Sera (locked correct)",
+        "51.85s-58.5s: Raven Lane (红项圈黑背心刺青) & Cassidy Luxe (条纹袜) -> Raven and Cassidy Cum From Anal (locked correct)",
+        "59s-60s: Taking Emma and Kalani’s Asses (locked correct)"
+      ]
+    },
+    "cloud_writes": 0
+  },
+  "timezone": "Asia/Shanghai",
+  "paths": {
+    "drive_index": "reports/drive-index.csv",
+    "hold_index": "reports/execution-2026-10-05/hold-review-index.csv",
+    "proposals": "reports/execution-2026-10-05/twitter-found-proposals.csv",
+    "central_log": "reports/execution-2026-10-05/full-run.jsonl"
+  },
+  "parallel_workers": 20,
+  "twitter_paused": false,
+  "legacy_queue_snapshot": "reports/execution-2026-10-12/twitter-research-queue-wave1240-current.json",
+  "cache_verified_at": "2026-10-13T08:37:13Z",
+  "pending_cloud_recovery": [],
+  "phase_order": [
+    "workflow_optimization",
+    "organization",
+    "twitter"
+  ],
+  "workflow_optimization": {
+    "complete": true,
+    "completed_at": "2026-10-12T23:56:34.811867+08:00",
+    "verification": "runs/workflow-migration-2026-10-12/verification.json",
+    "tests_passed": 9,
+    "cloud_writes": 0,
+    "cli_integration": {
+      "completed_at_utc": "2026-10-13T17:35:38.87Z",
+      "version": "v0.5.3",
+      "auth_scope": "files:manage",
+      "report": "runs/pikpak-cli-evaluation-20261014/SUMMARY.md",
+      "verification": "runs/pikpak-cli-evaluation-20261014/summary.json",
+      "tests_passed": 23,
+      "cloud_writes": 0,
+      "recursive_cloud_coverage": true,
+      "authorized_scopes": [
+        "files:manage",
+        "cloud_download",
+        "share",
+        "invite",
+        "account"
+      ],
+      "upgraded_at_utc": "2026-10-16T04:38:24Z"
+    },
+    "cli_followup": {
+      "status": "complete",
+      "completed_at_utc": "2026-10-13T18:10:54.094Z",
+      "cloud_backend": "official_cli",
+      "summary_ref": "runs/pikpak-cli-optimization-20261014/summary.json",
+      "report": "runs/pikpak-cli-optimization-20261014/SUMMARY.md",
+      "tests_passed_unique": 76,
+      "existing_user_files_modified": 0,
+      "temporary_fixture_mutations": 11,
+      "root_move_supported": false,
+      "recursive_benchmark": {
+        "ref": "runs/pikpak-cli-benchmark-20261014/summary.json",
+        "sample": {
+          "root_id": "VP37j0J9hPQOmLUf5IYtS_edo2",
+          "folders": 6,
+          "pages": 6,
+          "items": 29,
+          "recursive_depth": 4
+        },
+        "rounds": 2,
+        "average": {
+          "cli_read_ms": 3409.5,
+          "cli_tool_ms": 4798.5,
+          "mcp_tool_read_ms": 16822,
+          "read_speedup": 4.933861269980936,
+          "including_cli_tool_dispatch_speedup": 3.505678857976451
+        },
+        "metadata_equal": true,
+        "full_drive_comparison": false
+      },
+      "root_move_official_feedback": {
+        "feedback_id": 904,
+        "status": "submitted_and_readback_verified",
+        "body_ref": "runs/pikpak-root-move-diagnosis-20261014/official-issue.md",
+        "receipt_ref": "runs/pikpak-root-move-diagnosis-20261014/official-feedback-receipt.json"
+      },
+      "current_root_move_capability": {
+        "archive_adapter_enabled": true,
+        "version": "v0.5.3",
+        "old_v052_result_ref": "runs/pikpak-cli-optimization-20261014/archive-contract.md",
+        "official_help_supports_empty_target": true,
+        "source": "pikpak mv --help",
+        "live_user_file_root_move_tested": false,
+        "checked_at_utc": "2026-10-16T04:38:24Z"
+      }
+    },
+    "cli_last_reconciliation": {
+      "scan_ref": "runs/tw0094-postarchive-scan",
+      "cloud_backend": "official_cli",
+      "updated_at_utc": "2026-10-29T04:58:26.544Z"
+    }
+  },
+  "organization_intake": {
+    "summary": "runs/org-20261013/summary.json",
+    "captured_at": "2026-10-12T15:47:20.295Z",
+    "coverage": "CLI 已完成根目录非排除区域递归元数据覆盖及索引对账；六个指定目录不递归。来源核验/归档状态仍按单项任务，不能由 metadata complete 推断完成。当前事实见 latest_cli_recursive_readback 及 CLI followup summary。",
+    "recursive_coverage": true,
+    "refreshed_at_utc": "2026-10-13T17:51:02.251Z",
+    "cloud_writes": 107,
+    "disposition_summary": {
+      "my_pack_verified_archive_duplicates": 32,
+      "my_pack_samples_retained": 2,
+      "my_pack_unique_candidates_held": 0,
+      "root_candidates_held": 2,
+      "my_pack_archived_candidates": 3,
+      "root_archived_candidates": 1
+    },
+    "open_tasks": [
+      "ROOT-0024",
+      "ROOT-0025"
+    ],
+    "followup_searches": "runs/org-20261013/followup-searches.json",
+    "followup_attempts": 6,
+    "coverage_audit": {
+      "checked_at_utc": "2026-10-13T10:43:25Z",
+      "scope": "coverage_audit_only",
+      "root": {
+        "top_level_items": 29,
+        "top_level_page_complete": true,
+        "nonexcluded_top_level_directories": 22,
+        "first_level_child_folder_lists_complete": true,
+        "nested_child_folders_not_recursed": 452,
+        "by_parent": {
+          "Actress": 382,
+          "Japanese": 43,
+          "My Twitter": 3,
+          "My Telegram": 5,
+          "Illustrations": 1,
+          "Animation": 12,
+          "My Twitter-Gallery": 2,
+          "My Pornhub": 1,
+          "杂": 3
+        },
+        "excluded_directories_not_recursed": [
+          "Pack From Shared",
+          "⚪'s games",
+          "Hegre",
+          "Hegre-Art.com",
+          "iPhone",
+          "种子"
+        ]
+      },
+      "my_pack": {
+        "inventory_read_at_utc": "2026-10-13 09:12:21 UTC",
+        "final_top_level_items": 76,
+        "inventory_folder_count": 95,
+        "inventory_folder_depth_counts": {
+          "1": 74,
+          "2": 9,
+          "3": 12
+        },
+        "inventory_child_objects": 139,
+        "all_folder_listings_refreshed_after_archive_actions": false,
+        "source_and_touched_target_paths_verified_by_postflight": true
+      },
+      "conclusion": "Cannot assert that both areas have no unchecked residuals. Root first-level scan found 452 nested folders that were not expanded; My Pack was recursively inventoried to depth 3 at 09:12 UTC, but all 95 folder listings were not refreshed after later archive actions.",
+      "later_phase": "My Twitter remains deferred to its phase.",
+      "status": "nonexcluded_recursive_metadata_coverage_verified",
+      "my_pack_live_refresh": {
+        "run_id": "my-pack-full-refresh-20261013",
+        "read_at_utc": "2026-10-13 11:29:01 UTC",
+        "top_level_items": 59,
+        "top_level_folders": 59,
+        "recursive": true,
+        "folders_enumerated": 97,
+        "folder_depth_counts": {
+          "1": 59,
+          "2": 25,
+          "3": 13
+        },
+        "listing_pages": 96,
+        "all_pages_complete": true,
+        "listing_errors": [],
+        "counts": {
+          "objects": 153,
+          "folders": 43,
+          "files": 110,
+          "videos": 34,
+          "sha1_missing_files": 0,
+          "blank_ids": 0
+        },
+        "classification_complete": true,
+        "audit_ref": "runs/my-pack-full-refresh-20261013/audit.json",
+        "index_row_count": 47829,
+        "index_reconciliation_ref": "runs/mypack-archive-bucket-20261013-01/drive-index-delta.json",
+        "status": "archive_bucket_and_trash_cleanup_verified",
+        "target_copy_readback_ref": "runs/my-pack-full-refresh-20261013/target-readbacks.json",
+        "final_postflight_ref": "runs/mypack-archive-bucket-20261013-01/final-postflight.json",
+        "pre_archive_refresh": {
+          "read_at_utc": "2026-10-13T10:57:35.094Z",
+          "top_level_items": 76,
+          "folders_enumerated": 95,
+          "inventory_ref": "runs/my-pack-full-refresh-20261013/inventory.json"
+        },
+        "full_recursive_relist_performed": false,
+        "derived_final_state_from_verified_actions": true,
+        "duplicate_target_copy_readback": {
+          "verified": 40,
+          "total": 40,
+          "ref": "runs/my-pack-full-refresh-20261013/target-readbacks.json"
+        },
+        "source_inventory_listing_pages": 96,
+        "final_state_verification": "derived from complete pre-move tree plus per-action postflights and final parent-directory readback",
+        "cleanup_ref": "runs/mypack-cleanup-20261013-01/final-postflight.json"
+      },
+      "current_cli_readback_ref": "runs/pikpak-cli-optimization-20261014/summary.json"
+    },
+    "latest_cli_top_level_readback": {
+      "captured_at_utc": "2026-10-13T17:32:42.78Z",
+      "scope": "root and My Pack top level only",
+      "root_items": 29,
+      "my_pack_items": 11,
+      "all_pages_complete": true,
+      "connector_parity": true,
+      "recursive": false,
+      "summary_ref": "runs/pikpak-cli-evaluation-20261014/summary.json",
+      "cache_discrepancy": "My Pack historical cache has 59 top-level items; current readback has 11. Historical recursive coverage and central index are not refreshed."
+    },
+    "latest_cli_recursive_readback": {
+      "checkpoint_ref": "D:\\projects\\PikPak\\runs\\pikpak-cli-optimization-20261014\\root-recursive\\checkpoint.json",
+      "started_at_utc": "2026-10-13T17:40:11.061Z",
+      "updated_at_utc": "2026-10-13T17:51:02.251Z",
+      "root_id": "",
+      "root_path": "",
+      "complete": true,
+      "scope": "recursive_nonexcluded",
+      "counts": {
+        "pages": 818,
+        "observed_objects": 25499,
+        "complete_directories": 808,
+        "excluded_directories": 6,
+        "incomplete_directories": 0,
+        "index_before": 47829,
+        "index_after": 47830,
+        "added": 1,
+        "updated": 1105,
+        "moved": 0,
+        "renamed": 0,
+        "content_identity_changed": 0,
+        "no_longer_listed": 0,
+        "uncovered_rows_retained": 22331
+      },
+      "index_after_sha256": "ca334ce9ea25afe72569cda6716306ddf5cfb0bce1f32f15ecd972d076c82a10",
+      "reconciliation_ref": "runs/pikpak-cli-optimization-20261014/root-recursive/reconciliation.json",
+      "cloud_writes": 0
+    },
+    "new_cli_inventory_intake": {
+      "ref": "runs/pikpak-cli-optimization-20261014/new-item-intake.json",
+      "task_id": "TW-0550",
+      "file_id": "VP3kI07B4FLMj1zlpGKJrPmEo2",
+      "status": "queued_while_phase_paused",
+      "source_verified": false
+    },
+    "mypack_latest_readback": {
+      "run_id": "mypack-short-samples-20261021-01",
+      "read_at_utc": "2026-10-21T05:39:11.721Z",
+      "root_id": "VNsD3aXV1kWEBAE5rkzXkNz1o1",
+      "root_path": "My Pack",
+      "complete": true,
+      "counts": {
+        "pages": 47,
+        "observed_objects": 165,
+        "complete_directories": 47,
+        "excluded_directories": 0,
+        "incomplete_directories": 0,
+        "index_before": 47863,
+        "index_after": 47863,
+        "added": 0,
+        "updated": 3,
+        "moved": 1,
+        "renamed": 0,
+        "content_identity_changed": 0,
+        "no_longer_listed": 0,
+        "uncovered_rows_retained": 47698
+      },
+      "ref": "runs/mypack-short-samples-20261021-01/postwrite-scan/checkpoint.json",
+      "reconciliation_ref": "runs/mypack-short-samples-20261021-01/postwrite-scan/reconciliation.json",
+      "cloud_writes": 1,
+      "deletes": 0
+    }
+  },
+  "next_step": "推进 My Twitter 自动化审核与归档准备：167 个 Mike 强相关 auto_accept 任务组织复核审批；TW-0007 6 分段已全部核准；攻坚剩余 16 个活跃待复核 Mike 任务；保持 0 云盘写入。",
+  "active_codex_dispatch": {
+    "dispatch_id": "pikpak-task-dispatch-20261021-05",
+    "status": "reconciled",
+    "project_id": "fcccd8a9-52b5-4f19-baa3-ced390515291",
+    "manifest_ref": "runs/twitter-followups-20261021-04/dispatch.json",
+    "worker_model": "gpt-6-luna",
+    "worker_reasoning_effort": "xhigh",
+    "project_tasks_created": 0,
+    "mypack_tasks": 0,
+    "twitter_batches": 13,
+    "twitter_items_assigned": 280,
+    "twitter_items_claimed": 280,
+    "unclaimed_queue_after_claims": 3,
+    "unclaimed_waiting_evidence_after_claims": 0,
+    "claim_ttl_seconds": 3600,
+    "claims_summary_ref": "runs/twitter-followups-20261021-04/claims-summary.json",
+    "claims_summary_wave2_ref": "runs/pikpak-task-dispatch-20261021-01/claims-summary-wave2.json",
+    "coordinator_cloud_writer": true,
+    "reconciled_by": "claude-code",
+    "reconciliation_ref": "runs/twitter-followups-20261021-04/coordinator/final-reconciliation.md",
+    "updated_at": "2026-10-22T14:35:00Z",
+    "phase_window": {
+      "dispatch_id": "pikpak-task-dispatch-20261021-01",
+      "status": "restored",
+      "from": "twitter",
+      "to": "organization",
+      "started_at_utc": "2026-10-21T05:19:07.579Z",
+      "twitter_paused": false,
+      "previous_next_step": "用户已恢复并要求持续推进。先跟进 state/project.json#/active_codex_dispatch：My Pack 移动清单已按主控写后回读，Twitter 公开文字批次继续。当前队列 283 个非终态项、0 个直接 actionable；继续候选研究，不因 0 actionable 停止。保持 twitter_paused=false；仅主控执行共享状态/云盘提交；不创建定时或持久后台自动化。",
+      "reason": "Coordinator-only execution of the user-authorized My Pack cover-folder moves; assigned Twitter workers continue read-only public-text research.",
+      "restored_at_utc": "2026-10-21T05:19:12.578Z"
+    },
+    "mypack_result": {
+      "status": "cloud_moves_verified",
+      "updated_at_utc": "2026-10-21T05:21:07.663Z",
+      "run_id": "mypack-coordinator-preflight-20261021-01",
+      "summary_ref": "runs/mypack-coordinator-preflight-20261021-01/SUMMARY.md",
+      "transaction_ref": "runs/mypack-coordinator-preflight-20261021-01/folder-move-transaction.json",
+      "source_scan_ref": "runs/mypack-triage-20261021-01/workers/mypack_audit/scan/checkpoint.json",
+      "postwrite_scan_ref": "runs/mypack-coordinator-preflight-20261021-01/postwrite/checkpoint.json",
+      "reconciliation_ref": "runs/mypack-coordinator-preflight-20261021-01/postwrite/reconciliation.json",
+      "deleted": 0,
+      "empty_folders": 0,
+      "cover_only_folders_moved": 3,
+      "short_samples_held": 2,
+      "verified_archive_ready": 0,
+      "wait_delete_folder_id": "VP4Rskh_Y98IDzsQ0q6xC0lko2",
+      "index_after": 47863,
+      "phase_restored": "twitter"
+    },
+    "reports_reconciled": {
+      "status": "complete",
+      "run_id": "twitter-source-batches-20261021-01",
+      "reviewed_at_utc": "2026-10-21T05:29:56.999Z",
+      "items_assigned": 119,
+      "items_reviewed": 119,
+      "task_report_references_committed": 119,
+      "claims_released": 119,
+      "unique_source_bridges": 0,
+      "archive_ready": 0,
+      "summary_ref": "runs/pikpak-task-dispatch-20261021-01/wave1-review.md",
+      "by_worker": {
+        "tw_source_01": {
+          "assigned": 27,
+          "evidence_references_committed": 27,
+          "claims_remaining": 0,
+          "disposition": "hold"
+        },
+        "tw_source_02": {
+          "assigned": 27,
+          "evidence_references_committed": 27,
+          "claims_remaining": 0,
+          "disposition": "hold"
+        },
+        "tw_source_03": {
+          "assigned": 27,
+          "evidence_references_committed": 27,
+          "claims_remaining": 0,
+          "disposition": "hold"
+        },
+        "tw_source_04": {
+          "assigned": 25,
+          "evidence_references_committed": 25,
+          "claims_remaining": 0,
+          "disposition": "hold"
+        },
+        "tw_source_05": {
+          "assigned": 13,
+          "evidence_references_committed": 13,
+          "claims_remaining": 0,
+          "disposition": "hold"
+        }
+      }
+    },
+    "wave1_status": "complete",
+    "wave1_items_reviewed": 119,
+    "wave1_items_unresolved_hold": 119,
+    "wave1_claims_remaining": 0,
+    "wave1_review_ref": "runs/pikpak-task-dispatch-20261021-01/wave1-review.md",
+    "mypack_short_sample_window": {
+      "run_id": "mypack-short-samples-20261021-01",
+      "status": "restored",
+      "from": "twitter",
+      "to": "organization",
+      "started_at_utc": "2026-10-21T05:37:37.323Z",
+      "reason": "User-authorized move of a My Pack folder containing only two 65-second sample clips into the existing 待删除 folder.",
+      "restored": true,
+      "restored_at_utc": "2026-10-21T05:37:47.358Z"
+    },
+    "mypack_short_sample_result": {
+      "status": "cloud_move_verified_reconciled",
+      "run_id": "mypack-short-samples-20261021-01",
+      "folder_id": "VOvfqIYKKWOfHIHUlp04yIfFo2",
+      "source_path": "My Pack/1",
+      "target_path": "My Pack/待删除/1",
+      "files": 2,
+      "duration_seconds": 65,
+      "deleted": 0,
+      "transaction_ref": "runs/mypack-short-samples-20261021-01/transaction.json",
+      "summary_ref": "runs/mypack-short-samples-20261021-01/SUMMARY.md",
+      "scan_ref": "runs/mypack-short-samples-20261021-01/postwrite-scan/checkpoint.json",
+      "reconciliation_ref": "runs/mypack-short-samples-20261021-01/postwrite-scan/reconciliation.json"
+    },
+    "wave2_reports_reconciled": {
+      "status": "complete",
+      "run_id": "twitter-waiting-batches-20261021-01",
+      "reviewed_at_utc": "2026-10-21T05:41:30.651Z",
+      "items_assigned": 53,
+      "items_reviewed": 53,
+      "task_report_references_committed": 53,
+      "claims_released": 53,
+      "unique_source_bridges": 0,
+      "archive_ready": 0,
+      "summary_ref": "runs/pikpak-task-dispatch-20261021-01/wave2-review.md",
+      "by_worker": {
+        "tw_wait_01": {
+          "assigned": 18,
+          "reviewed": 18,
+          "evidence_references_committed": 18,
+          "claims_remaining": 0,
+          "disposition": "hold"
+        },
+        "tw_wait_02": {
+          "assigned": 18,
+          "reviewed": 18,
+          "evidence_references_committed": 18,
+          "claims_remaining": 0,
+          "disposition": "hold"
+        },
+        "tw_wait_03": {
+          "assigned": 17,
+          "reviewed": 17,
+          "evidence_references_committed": 17,
+          "claims_remaining": 0,
+          "disposition": "hold"
+        }
+      }
+    },
+    "wave2_status": "complete",
+    "wave2_items_reviewed": 53,
+    "wave2_items_unresolved_hold": 53,
+    "wave2_claims_remaining": 0,
+    "wave2_review_ref": "runs/pikpak-task-dispatch-20261021-01/wave2-review.md",
+    "twitter_claims_remaining": 0,
+    "current_unclaimed_nonterminal": 3,
+    "unclaimed_waiting_evidence_after_release": 172,
+    "unclaimed_blocked_after_release": 109,
+    "previous_dispatch_id": "pikpak-task-dispatch-20261021-04",
+    "previous_dispatch_ref": "runs/twitter-followups-20261021-03/dispatch.json",
+    "previous_wave1_review_ref": "runs/pikpak-task-dispatch-20261021-01/wave1-review.md",
+    "previous_wave2_review_ref": "runs/pikpak-task-dispatch-20261021-01/wave2-review.md",
+    "run_id": "twitter-followups-20261021-04",
+    "current_dispatch_tasks_created": 0,
+    "current_dispatch_batches": 13,
+    "current_dispatch_items_assigned": 280,
+    "current_dispatch_items_claimed": 280,
+    "current_dispatch_claim_ttl_seconds": 3600,
+    "current_dispatch_claims_ref": "runs/twitter-followups-20261021-03/claims-summary.json",
+    "current_unclaimed_phase_paused": 2,
+    "current_unclaimed_waiting_evidence": 0,
+    "current_unclaimed_blocked": 1,
+    "previous_twitter_items_reviewed": 172,
+    "previous_twitter_reports_reconciled": true,
+    "previous_twitter_review_refs": [
+      "runs/pikpak-task-dispatch-20261021-01/wave1-review.md",
+      "runs/pikpak-task-dispatch-20261021-01/wave2-review.md"
+    ],
+    "unclaimed_blocked_after_claims": 0,
+    "post_claim_queue": {
+      "captured_at_utc": "2026-10-21T07:02:55.145Z",
+      "phase": "twitter",
+      "twitter_paused": false,
+      "unclaimed_total": 3,
+      "unclaimed_actionable": 0,
+      "unclaimed_waiting_evidence": 0,
+      "unclaimed_blocked": 1,
+      "unclaimed_phase_paused": 2,
+      "blocked_tasks": [
+        "TW-0443"
+      ],
+      "paused_tasks": [
+        "ROOT-0024",
+        "ROOT-0025"
+      ]
+    },
+    "current_dispatch_groups_reported": 11,
+    "current_dispatch_items_reported": 133,
+    "current_dispatch_claims_remaining": 0,
+    "current_progress_ref": "runs/twitter-followups-20261021-04/coordinator/final-reconciliation.md",
+    "current_dispatch_status": "reconciled",
+    "previous_progress_ref": "runs/twitter-followups-20261021-02/progress.md",
+    "excluded_safety_task_ids": [
+      "TW-0443"
+    ],
+    "previous_twitter_followup_items_reported": 280,
+    "coordinator_run_id_correction": {
+      "at_utc": "2026-10-21T06:13:53.934Z",
+      "issue": "The first start message reused the prior run ID from thread metadata.",
+      "resolution": "The assignment and claims-summary were checked: all 280 claims belong to twitter-followups-20261021-02. A correction with the new run ID and per-worker run-02 preflight path was sent to all 13 reused threads. Two groups explicitly stopped before external search on detecting the mismatch; all groups are rechecking current run-02 claims before continuing."
+    },
+    "current_reports_reconciled": {
+      "status": "complete",
+      "run_id": "twitter-followups-20261021-04",
+      "groups": 11,
+      "items_assigned": 280,
+      "items_reviewed": 237,
+      "reports_present": 234,
+      "approved": 133,
+      "rejected": 101,
+      "missing_report": 3,
+      "untouched_no_run04_output": 43,
+      "task_report_references_committed": 133,
+      "claims_released": 0,
+      "active_claims_remaining": 0,
+      "unique_source_bridges": 0,
+      "archive_ready": 0,
+      "excluded_task_ids": [
+        "TW-0443"
+      ],
+      "summary_ref": "runs/twitter-followups-20261021-04/coordinator/final-reconciliation.md",
+      "review_refs": [
+        "runs/twitter-followups-20261021-04/coordinator/review/apply-manifest.json",
+        "runs/twitter-followups-20261021-04/coordinator/review/apply-result-1792679035275.json"
+      ]
+    },
+    "updated_at_utc": "2026-10-22T14:35:00Z",
+    "current_review_ref": "runs/twitter-followups-20261021-04/coordinator/final-reconciliation.md",
+    "previous_run_reconciled": {
+      "status": "complete",
+      "items_reviewed": 280,
+      "evidence_refs_committed": 280,
+      "claims_released": 280,
+      "unique_source_bridges": 0,
+      "archive_ready": 0,
+      "summary_ref": "runs/twitter-followups-20261021-03/SUMMARY.md"
+    },
+    "current_dispatch_groups": 13,
+    "worker_message_restriction": "Do not call send_message_to_thread or send user-visible progress messages; write only in the assigned worker result directory.",
+    "dispatched_at_utc": "2026-10-21T07:04:11.640Z",
+    "worker_messages_sent": 28,
+    "worker_messages_failed": 0,
+    "worker_followup_messages_sent": 15
+  },
+  "image_search_validation": {
+    "started_at": "2026-10-13T00:04:37.975048+08:00",
+    "scope": "Lens/Yandex 新旧图片的自动全图查询、恢复与候选效果实测",
+    "organization_paused": true,
+    "run": "runs/image-search-optimized-retest-2026-10-13",
+    "baseline_run": "runs/image-search-stability-2026-10-13",
+    "old_sample_tested": true,
+    "old_sample_effectiveness_verified": false,
+    "safesearch_retest": {
+      "run": "runs/image-search-my-twitter-safesearch-retest-2026-10-13",
+      "job_id": "image-d427c3e93f4cc3bc41e55dc85235f75f",
+      "sample_sha256": "d9788caebd47b8fb7f1b623007fa15a2d217da572a40dd34a599bfa968553332",
+      "tested_at": "2026-10-13T04:53:12Z",
+      "google_lens": "ready_full_frame_after_safe_search_change",
+      "yandex": "ready_reused_prior_low_relevance_results",
+      "reuploads": 0,
+      "source_verified": false
+    },
+    "latest_sample_test": {
+      "run": "runs/image-search-optimized-retest-2026-10-13",
+      "job_id": "image-77bbaecd5c78f4e7d998bc0e90aa20f0",
+      "sample_sha256": "5dc9e9c060c7deed3ee09fe3f9964e05cd9b166c9db50863f0eea3fa797a55c0",
+      "tested_at": "2026-10-13T08:34:37.106Z",
+      "google_lens": "ready_full_frame_3_candidates",
+      "yandex": "ready_full_frame_5_candidates",
+      "source_verified": false
+    },
+    "status": "optimized_three_final_tasks_single_call_verified",
+    "single_image_workflow_acceptance_complete": true,
+    "report": "runs/image-search-optimized-retest-2026-10-13/summary.json",
+    "verification": "runs/image-search-optimized-retest-2026-10-13/summary.json",
+    "controlled_recovery_verification": "runs/image-search-live-acceptance-2026-10-13/summary.json",
+    "baseline_report": "runs/image-search-stability-2026-10-13/SUMMARY.md",
+    "baseline_verification": "runs/image-search-stability-2026-10-13/verification.json",
+    "preferred_backend": "persistent_edge_runner",
+    "use_search_extension": false,
+    "persistent_submission_verified": true,
+    "cache_reuse_without_browser_verified": true,
+    "bulk_stability_verified": false,
+    "limited_three_task_stability_verified": true,
+    "extension_ui_verified": false,
+    "library_candidate_extraction_verified": false,
+    "photo_collection_verified": true,
+    "text_logo_lens_scope_verified": false,
+    "text_logo_yandex_scope_verified": true,
+    "cloud_writes": 0,
+    "new_image_automation": {
+      "tested_at": "2026-10-13T08:37:13Z",
+      "portrait_run": "runs/image-search-portrait-auto-2026-10-13/summary.json",
+      "fresh_run": "runs/image-search-fresh-auto-2026-10-13/summary.json",
+      "controlled_recovery_run": "runs/image-search-live-acceptance-2026-10-13/summary.json",
+      "final_one_call_run": "runs/image-search-final-auto-2026-10-13/summary.json",
+      "optimization_run": "runs/image-search-optimized-retest-2026-10-13/summary.json",
+      "images_tested": 11,
+      "both_engines_full_frame_verified": true,
+      "portrait_auto_crop_regression_verified": true,
+      "controlled_single_call_recovery_verified": true,
+      "single_call_end_to_end_verified": true,
+      "same_image_zero_browser_reuse_verified": true,
+      "tests_passed": 83,
+      "bulk_stability_verified": false
+    },
+    "three_round_validation": {
+      "summary": "runs/image-search-three-rounds-2026-10-13/summary.json",
+      "completed_at": "2026-10-13T07:34:14Z",
+      "new_images": 3,
+      "both_engines_eventually_ready_full_frame": 3,
+      "completed_without_post_submission_retry": 2,
+      "round2_premature_empty_observed_and_fixed": true,
+      "round2_same_tab_recovery_without_reupload": true,
+      "round3_initial_interruption_before_upload": true,
+      "bulk_stability_verified": false
+    },
+    "optimization_validation": {
+      "summary": "runs/image-search-optimized-retest-2026-10-13/summary.json",
+      "completed_at": "2026-10-13T08:37:13Z",
+      "debugging_images": 1,
+      "final_new_images": 3,
+      "final_single_call_both_engines_full_frame": 3,
+      "final_wall_time_seconds": [
+        45.248,
+        32.551,
+        34.4691
+      ],
+      "final_unselected_retries": 0,
+      "manual_crop_adjustments": 0,
+      "tests_passed": 83,
+      "broad_bulk_stability_verified": false
+    }
+  },
+  "organization_resumed_at": "2026-10-13T09:01:37.811Z",
+  "organization_resume_reason": "User explicitly requested to continue My Pack and root archiving.",
+  "twitter_resumed_at_utc": "2026-10-20T04:35:28Z",
+  "twitter_resume_reason": "用户于2026-10-20明确要求继续处理所有未归档项目，并将未确定项视为待核查；按多轮Google Lens流程继续，保留文件级策略、技术、历史及年龄门槛，不以换帧绕过拒绝。",
+  "twitter_current_run": {
+    "run_id": "my-twitter-archive-20261013",
+    "started_at_utc": "2026-10-13T13:19:29.776Z",
+    "technical_blockers": "runs/my-twitter-archive-20261013/technical-blockers.md",
+    "tw0007_retry_evidence": "runs/my-twitter-archive-20261013/tw0007-image-search-blocker.json",
+    "live_reconciliation": "runs/my-twitter-archive-20261013/twitter-post-rename-reconciliation-TW-0549.json",
+    "live_readback_at_utc": "2026-10-14T06:05:51.429648Z",
+    "found_items": 292,
+    "unmapped_found_index_rows": 0,
+    "extension_file_url_access": "user_enabled; confirmed by successful Lens file selection and upload verification on the same frame",
+    "lens_scope_blocker": "Scope normalization fixed and All-tab full frame verified at 0/0/100/100. The Exact query expired; the visible no-match page has different query identifiers from the stored full-frame record and is not bound as a completed result.",
+    "yandex_blocker": "TW-0007, TW-0013, TW-0023, TW-0030, and TW-0033 upload blockers are resolved; all five Yandex full-frame Sites queries completed. Results are third-party/irrelevant candidates or a generic creator page; no direct official scene bridge has been established. TW-0023 Lens remains awaiting exact-selection/query.",
+    "tw0007_revision": 10,
+    "cloud_writes": 83,
+    "proposal_rows": 553,
+    "resolved_proposals": 136,
+    "latest_review_task": {
+      "task_id": "TW-0210",
+      "status": "hold",
+      "next_action": "await_rightsholder_authorization_and_scene_specific_credit",
+      "revision": 18,
+      "result_ref": "runs/tw0210-google-lens-triplet-20261021-03/coordinator/TW-0210-final-scene-decision.json"
+    },
+    "latest_source_query": "runs/tw0210-official-model-credit-search-20261021-01/coordinator/TW-0210-public-official-model-credit-search.json",
+    "latest_review_evidence": "runs/tw0210-google-lens-triplet-20261021-03/coordinator/TW-0210-official-static-preview-review.json",
+    "found_listing_pagination_complete": true,
+    "latest_archive_readback": {
+      "task_id": "TW-0580",
+      "batch_task_ids": [
+        "TW-0052",
+        "TW-0118",
+        "TW-0229",
+        "TW-0307",
+        "TW-0580"
+      ],
+      "checked_at_utc": "2026-10-22T15:03:59.637Z",
+      "source_parent_id": "VNvB8y4nygcAerVbrVeOTGfpo1",
+      "source_parent_items_after_move": 309,
+      "source_id_absent": true,
+      "found_parent_id": "VOlr3uyZgS8D3xr32COB4c4xo2",
+      "found_items": 292,
+      "found_id_count": 5,
+      "found_name_count": 5,
+      "found_sha1_count": 5,
+      "readback_ref": "runs/catalog-first-20261022-01/mytwitter-postarchive/checkpoint.json",
+      "archive_transaction_refs": [
+        "runs/catalog-first-20261022-01/cloud-archive/catalog-first-tw-0052-archive-v1.json",
+        "runs/catalog-first-20261022-01/cloud-archive/catalog-first-tw-0118-archive-v1.json",
+        "runs/catalog-first-20261022-01/cloud-archive/catalog-first-tw-0229-archive-v1.json",
+        "runs/catalog-first-20261022-01/cloud-archive/catalog-first-tw-0307-archive-v1.json",
+        "runs/catalog-first-20261022-01/cloud-archive/catalog-first-tw-0580-archive-v1.json"
+      ]
+    },
+    "latest_round_archive": {
+      "run_id": "research-visual-batch-20261023-01",
+      "archived_at_utc": "2026-10-23T20:40:00Z",
+      "folder_id": "VOlr3uyZgS8D3xr32COB4c4xo2",
+      "folder_path": "My Twitter/found",
+      "task_ids": [
+        "TW-0369",
+        "TW-0374",
+        "TW-0397",
+        "TW-0554",
+        "TW-0565",
+        "TW-0570"
+      ],
+      "per_file_record_ref": "research/items/<ID>/archive-record.json",
+      "renamed_only_already_in_found": [
+        "TW-0554",
+        "TW-0565",
+        "TW-0570"
+      ],
+      "summary_ref": "runs/research-visual-batch-20261023-01/SUMMARY.md",
+      "cached_found_items": 292,
+      "count_note": "found_items=292 是 2026-10-22 完整分页回读的缓存；本轮新增 3 个文件移入 found、3 个原地改名，尚未做新一轮完整分页回读，当前实际数量应以新的完整分页为准。"
+    },
+    "image_search_upload_status": "project_runner_upload_verified",
+    "image_search_upload_diagnostic_ref": "runs/my-twitter-archive-20261015/coordinator/browser-capability-upload-recovery-20261015T0059Z.json",
+    "image_search_upload_checked_at_utc": "2026-10-15T00:59:53Z",
+    "latest_image_search_job_ref": "state/image-search/jobs/image-2c51d1b194ca3ef53dbfcb1159d2eb09.json",
+    "browser_maintenance": {
+      "extension_management_page": "edge://extensions denied by browser URL policy; no workaround",
+      "same_attempt_recovery": "TW-0100 exact Lens URL reopened and confirmed expired; new recovery page closed; TW-0114 new full-frame job completed and all search/source pages closed",
+      "installed_extension_version": "1.26.901.11451",
+      "run_id": "my-twitter-archive-20261015",
+      "ref": "runs/my-twitter-archive-20261015/coordinator/browser-maintenance.json",
+      "official_store_version": "1.26.901.11451",
+      "extension_update": "Installed Edge manifest and official Edge Add-ons version match at 1.26.901.11451; no update available.",
+      "extension_discovery": "succeeded",
+      "documented_filechooser_api": true,
+      "operational_upload_verified_ref": "runs/my-twitter-archive-20261015/coordinator/browser-capability-upload-recovery-20261015T0059Z.json",
+      "last_version_check_ref": "runs/my-twitter-archive-20261015/coordinator/browser-extension-version-check-20261015T0137Z.json",
+      "last_version_check_at_utc": "2026-10-15T01:37:00Z",
+      "version_checked_at_utc": "2026-10-15T10:56:20Z",
+      "closed_search_tabs": 339,
+      "closed_search_tabs_total": 339,
+      "closed_search_tabs_this_turn": 2,
+      "closed_search_tabs_this_run": 339,
+      "closed_source_tabs_total": 39,
+      "closed_source_tabs_this_turn": 36,
+      "closed_source_tabs_this_run": 18,
+      "current_search_tabs": 0,
+      "pending_close_current_search_tabs": 0,
+      "visible_unclosable_current_search_tabs": 0,
+      "active_pending_queries": 0,
+      "checked_at_utc": "2026-10-16T01:43:53Z",
+      "latest_check_ref": "runs/my-twitter-archive-20261016/coordinator/browser-maintenance-twitter-20261016-tw0462-cleanup.json",
+      "latest_check": {
+        "schema_version": 1,
+        "run_id": "my-twitter-archive-20261016",
+        "checked_at_utc": "2026-10-16T01:43:53Z",
+        "browser": "Microsoft Edge via ChatGPT extension",
+        "browser_id": "3",
+        "extension_instance_id": "a9d96d15-cf2c-43fc-9716-295bee6fa547",
+        "scope": "TW-0462 Lens full-frame result/Yandex scope review and cleanup",
+        "closed_tabs": [
+          {
+            "tab_id": "1549900118",
+            "type": "TW-0462 Google Lens full-frame query",
+            "state": "closed after third-party results were recorded"
+          },
+          {
+            "tab_id": "1549900121",
+            "type": "TW-0462 Yandex Sites query",
+            "state": "closed after third-party candidates and missing crop marker were recorded"
+          }
+        ],
+        "closed_search_tabs_this_check": 2,
+        "closed_search_tabs_total": 337,
+        "closed_search_tabs_this_turn": 109,
+        "closed_source_tabs_this_check": 0,
+        "closed_source_tabs_total": 39,
+        "closed_source_tabs_this_turn": 36,
+        "current_search_tabs": 0,
+        "current_task_search_tabs": 0,
+        "pending_close": 0,
+        "visible_unclosable": 0,
+        "active_pending_queries": 0,
+        "user_tabs_preserved": [
+          "1549896959",
+          "1549897210",
+          "1549899283"
+        ],
+        "extension": {
+          "decision": "官方商店与本机安装版本一致；没有可安装更新。",
+          "official_store_checked_at_utc": "2026-10-15T23:55:00Z",
+          "update_available": false,
+          "official_store_url": "https://microsoftedge.microsoft.com/addons/detail/ChatGPT/odlomjlbamekndcpllcnffbgeohgkmjh",
+          "official_store_version": "1.26.901.11451",
+          "installed_version_checked_at_utc": "2026-10-15T23:41:11Z",
+          "installed_version_last_locally_verified": "1.26.901.11451"
+        }
+      }
+    },
+    "unmapped_root_source_files": 0,
+    "unmapped_root_source_sha_groups": 0,
+    "next_step": "当前 workflow status 显示 283 个 My Twitter 非终态项；按 state/project.json#/active_codex_dispatch 已分派 172 个等待来源线索到八个不重叠 worker 批次。主控逐批复核证据并唯一提交；其余硬阻断/phase_paused 项继续沿允许的公开文字候选路线补充，不以 0 actionable 结束。严格遵守历史覆盖、年龄、策略、SHA/job 和浏览器槽位门槛。",
+    "latest_static_source_review": {
+      "task_id": "TW-0500",
+      "task_revision": 10,
+      "checked_at_utc": "2026-10-18T15:08:17.257Z",
+      "disposition": "AEBN VOD movieId 321288《BBC Yoga Trainer》署名 Camsoda、Bonnie Nix，唯一 Scene 1；逐项 2257 记录页列制作日期 2025-01-01、工作室和记录保管人。目标多帧与官方预览在人物和场景特征上相符，按 TwitterClip 归档。",
+      "ref": "runs/tw0500-triplets-20261018-02/workers/coordinator/TW-0500-official-scene-review.json"
+    },
+    "latest_twitter_hold_review": {
+      "task_id": "TW-0497",
+      "task_revision": 8,
+      "checked_at_utc": "2026-10-18T14:33:18.209Z",
+      "disposition": "新增官方文字检索未连接 status/file/SHA 到唯一场次；CLI 时长为空，旧三帧缺 SHA/job 绑定，保持 blocked_frame_extraction。",
+      "ref": "runs/tw0497-review-20261018-01/workers/coordinator/tw0497-current-review.json"
+    },
+    "last_archive_completed_at_utc": "2026-10-18T14:57:42.751Z",
+    "browser": {
+      "extension_update": "Installed Edge manifest and official Edge Add-ons version match at 1.26.901.11451; no update available.",
+      "edge_version": "155.0.4283.45",
+      "latest_frame_search_review": "runs/my-twitter-archive-20261016/coordinator/tw0061-late-frame-image-review.json",
+      "closed_search_tabs": 337,
+      "closed_search_tabs_total": 337,
+      "closed_search_tabs_this_turn": 109,
+      "closed_search_tabs_this_run": 337,
+      "closed_source_tabs_total": 39,
+      "closed_source_tabs_this_turn": 36,
+      "closed_source_tabs_this_run": 18,
+      "current_search_tabs": 0,
+      "pending_close_current_search_tabs": 0,
+      "visible_unclosable_current_search_tabs": 0,
+      "active_pending_queries": 0,
+      "checked_at_utc": "2026-10-16T01:43:53Z",
+      "latest_check_ref": "runs/my-twitter-archive-20261016/coordinator/browser-maintenance-twitter-20261016-tw0462-cleanup.json",
+      "latest_check": {
+        "schema_version": 1,
+        "run_id": "my-twitter-archive-20261016",
+        "checked_at_utc": "2026-10-16T01:43:53Z",
+        "browser": "Microsoft Edge via ChatGPT extension",
+        "browser_id": "3",
+        "extension_instance_id": "a9d96d15-cf2c-43fc-9716-295bee6fa547",
+        "scope": "TW-0462 Lens full-frame result/Yandex scope review and cleanup",
+        "closed_tabs": [
+          {
+            "tab_id": "1549900118",
+            "type": "TW-0462 Google Lens full-frame query",
+            "state": "closed after third-party results were recorded"
+          },
+          {
+            "tab_id": "1549900121",
+            "type": "TW-0462 Yandex Sites query",
+            "state": "closed after third-party candidates and missing crop marker were recorded"
+          }
+        ],
+        "closed_search_tabs_this_check": 2,
+        "closed_search_tabs_total": 337,
+        "closed_search_tabs_this_turn": 109,
+        "closed_source_tabs_this_check": 0,
+        "closed_source_tabs_total": 39,
+        "closed_source_tabs_this_turn": 36,
+        "current_search_tabs": 0,
+        "current_task_search_tabs": 0,
+        "pending_close": 0,
+        "visible_unclosable": 0,
+        "active_pending_queries": 0,
+        "user_tabs_preserved": [
+          "1549896959",
+          "1549897210",
+          "1549899283"
+        ],
+        "extension": {
+          "decision": "官方商店与本机安装版本一致；没有可安装更新。",
+          "official_store_checked_at_utc": "2026-10-15T23:55:00Z",
+          "update_available": false,
+          "official_store_url": "https://microsoftedge.microsoft.com/addons/detail/ChatGPT/odlomjlbamekndcpllcnffbgeohgkmjh",
+          "official_store_version": "1.26.901.11451",
+          "installed_version_checked_at_utc": "2026-10-15T23:41:11Z",
+          "installed_version_last_locally_verified": "1.26.901.11451"
+        }
+      }
+    },
+    "latest_frame_search_review": "runs/my-twitter-archive-20261016/coordinator/tw0462-image-review.json",
+    "_archived_history_ref": "archive/state-history-20261025/twitter-current-run-history-20261025.json",
+    "_archived_at_utc": "2026-10-24T20:35:00.000Z",
+    "_archived_history_keys": [
+      "latest_text_source_followup",
+      "latest_task_state_reconciliation",
+      "legacy_found_mappings_completed",
+      "partial_live_found_readback",
+      "latest_archive_task",
+      "legacy_found_item_archived",
+      "found_orphan_task_mapping",
+      "root_source_task_mapping",
+      "latest_root_source_index_reconciliation",
+      "latest_source_id_reconciliation",
+      "latest_task_recovery",
+      "latest_completed_archive_recheck",
+      "latest_found_folder_inventory",
+      "latest_ledger_recovery",
+      "latest_local_sync",
+      "latest_query_observation",
+      "latest_yandex_recovery",
+      "latest_scope_recovery",
+      "latest_image_search_job",
+      "pause_checkpoint",
+      "last_resume",
+      "latest_queue_disposition_audit",
+      "latest_archive_evidence_correction",
+      "latest_root_found_sha_duplicate_reconciliation"
+    ],
+    "_archived_note": "历史 latest_* 快照外移；当前有效字段保留在本对象。原始文件见 project-before-slim-20261025.json。"
+  },
+  "my_twitter": {
+    "browser_maintenance": {
+      "installed_extension_version": "1.26.1006.11559",
+      "official_store_version": "1.26.901.11451",
+      "extension_update": "2026-10-16 对照官方 Edge Add-ons 详情页（1.26.901.11451，页面标注2026-09-02更新）与本机启用版 1.26.1006.11559：本机已高于列表版本；未发现更高官方包，不执行降级。官方列表可能滞后，不能据此断言全网最新版。",
+      "filechooser_upload_verified": true,
+      "last_version_check_ref": "runs/my-twitter-archive-20261016/coordinator/browser-extension-version-check-20261016-01.json",
+      "last_version_check_at_utc": "2026-10-16T05:19:14Z",
+      "version_checked_at_utc": "2026-10-16T05:19:14Z",
+      "closed_search_tabs": 356,
+      "closed_search_tabs_total": 356,
+      "closed_search_tabs_this_turn": 5,
+      "closed_search_tabs_this_run": 2,
+      "closed_source_tabs_total": 75,
+      "closed_source_tabs_this_turn": 2,
+      "closed_source_tabs_this_run": 1,
+      "current_search_tabs": 0,
+      "pending_close_current_search_tabs": 0,
+      "visible_unclosable_current_search_tabs": 0,
+      "active_pending_queries": 0,
+      "checked_at_utc": "2026-10-18T17:16:25Z",
+      "latest_inventory_check_ref": "runs/tw0551-archive-20261019-01/coordinator/browser-maintenance-20261019.json",
+      "latest_inventory_check_at_utc": "2026-10-18T17:16:25Z",
+      "latest_check_ref": "runs/my-twitter-archive-20261016/coordinator/browser-extension-version-check-20261016-01.json",
+      "latest_check": {
+        "checked_at_utc": "2026-10-16T05:19:14Z",
+        "extension": {
+          "url": "https://microsoftedge.microsoft.com/addons/detail/ChatGPT/odlomjlbamekndcpllcnffbgeohgkmjh",
+          "listing_version": "1.26.901.11451",
+          "listing_updated": "2026-09-02",
+          "source": "Microsoft Edge Add-ons 官方详情页，经 web 检索于 2026-10-16 读取"
+        },
+        "installed_active_version": "1.26.1006.11559",
+        "update_available": false,
+        "action": "Installed version exceeds the official listing; no install or downgrade performed.",
+        "current_search_tabs": 0,
+        "user_tabs_preserved": [
+          "1549896959",
+          "1549897210",
+          "1549899283"
+        ],
+        "report_ref": "runs/my-twitter-archive-20261016/coordinator/browser-extension-version-check-20261016-01.json"
+      },
+      "closed_search_tabs_this_check": 2,
+      "closed_source_tabs_this_check": 1,
+      "current_source_tabs": 1,
+      "pending_close_current_source_tabs": 1,
+      "visible_unclosable_current_source_tabs": 1
+    },
+    "latest_twitter_hold_review": {
+      "task_id": "TW-0349",
+      "related_task_ids": [],
+      "task_revision": 30,
+      "checked_at_utc": "2026-10-20T20:29:19Z",
+      "disposition": "Three rounds of full-frame Google Lens yielded only third-party candidates and no unique official scene. In the newest run the Google Lens All page explicitly refused sexually explicit content for 8.1s and 37.25s frames. The 37.25s query remained unverified; 64.6s was not submitted. SHA-level Google Lens blocked_policy is recorded in file history and coverage-index revision 24. Keep unarchived.",
+      "ref": "runs/tw0349-lens-triplet-20261021-04/coordinator/TW-0349-Google-Lens-policy-refusal.json"
+    },
+    "next_step": "目录优先第一波已完成，5 个强候选归档到 My Twitter/found。继续 123 个非强目录候选（优先演员名命中与秒级时长组），再处理 12 个无候选网络任务；保持官方文字署名 + 唯一静态预览/整帧对照，不凭外貌单独命名。",
+    "latest_frame_search_review": "runs/tw0210-google-lens-triplet-20261021-03/coordinator/TW-0210-official-static-preview-review.json",
+    "latest_static_source_review": {
+      "task_id": "TW-0210",
+      "checked_at_utc": "2026-10-20T18:54:18Z",
+      "disposition": "AVE 四个静态图库中 Scene 2 与三张目标帧的面部整体呈现、发色、服饰和场景线索相合；其他场次有冲突。权利方授权与 Scene 2 专属文字署名仍未核实；新增官方模特署名检索无结果，因此保持 hold。",
+      "ref": "runs/tw0210-google-lens-triplet-20261021-03/coordinator/TW-0210-official-static-preview-review.json"
+    },
+    "last_archive_completed_at_utc": "2026-10-22T15:03:59.637Z",
+    "latest_twitter_archive_review": {
+      "task_id": "TW-0191",
+      "related_task_ids": [],
+      "task_revision": 12,
+      "archived_at_utc": "2026-10-20T11:17:59.178Z",
+      "cloud_path": "My Twitter/found",
+      "files": [
+        {
+          "sha1": "5CCEA44F66EE25A394FD99082E3555D939E9AD56",
+          "cloud_path": "My Twitter/found/Evil Angel-Asshole Auditions 2 Scene 3-Anna de Ville-TwitterClip-@BackdoorDaily-Post2026.07.18-Production2017.03.31-1080p.mp4",
+          "file_id": "VOxtBpl_CNziNoQzildCafV0o2"
+        }
+      ],
+      "file_sha1": "5CCEA44F66EE25A394FD99082E3555D939E9AD56",
+      "disposition": "AEBN 授权出演者场次目录直接列出 Anna de Ville — Asshole Auditions 2:3，场次时长 41:02；目标文件为 41:03。AEBN Scene 3 静态预览与 2/1231/2461 秒完整帧在面部整体呈现、长棕发、红黑服饰、纹身及 OMG 墙、黑沙发、蓝星抱枕、黄白床品和甜点道具等多项线索相符；Scene 1/4/5 预览存在明显冲突。AEBN 标题级 2257 记录页给出制作日期 2017-03-31；授权演员页 DOB 1997-04-24，制作时 19 岁 11 个月 7 天。pHash 仅用于排序，未凭外貌单独命名。X 帖日期按 status ID 解码，帖子/短链未作为场次桥接。CLI 改名、移动及写后回读均通过；源目录 311 项、found 286 项，索引改名/移动 1，身份变化 0。",
+      "round0_ref": "reports/execution-2026-10-12/twitter-image-evidence-wave1211-tw0191.json",
+      "round1_ref": "runs/tw0191-text-fresh-20261020-01/workers/coordinator/image-c21b4bb0fd989c60080bbcce8f47140e-collected-r20.json",
+      "round1_secondary_ref": "runs/tw0191-text-fresh-20261020-01/workers/coordinator/image-9752ff1fac326f30e6d679ff655fde7d-collected-r23.json",
+      "candidate_review_ref": "runs/tw0191-text-fresh-20261020-01/workers/coordinator/TW-0191-AEBN-scene3-static-preview-review.json",
+      "final_decision_ref": "runs/tw0191-text-fresh-20261020-01/workers/coordinator/TW-0191-final-scene-decision.json",
+      "scene_review_ref": "runs/tw0191-text-fresh-20261020-01/workers/coordinator/TW-0191-official-scene-review.json",
+      "age_evidence_ref": "runs/tw0191-text-fresh-20261020-01/workers/coordinator/TW-0191-official-scene-review.json",
+      "text_review_ref": "runs/tw0191-text-fresh-20261020-01/workers/text_tw0116/TW-0191-new-authorized-text-review.json",
+      "cloud_transaction_ref": "runs/tw0191-text-fresh-20261020-01/cloud-archive/tw0191-asshole-auditions-2-scene-3-archive-20261020-01.json",
+      "postwrite_readback_ref": "runs/tw0191-text-fresh-20261020-01/coordinator/TW-0191-postwrite-cloud-readback.json",
+      "index_reconciliation_ref": "runs/tw0191-text-fresh-20261020-01/mytwitter-postarchive-refresh/root/reconciliation.json",
+      "tab_cleanup_ref": "runs/tw0191-text-fresh-20261020-01/coordinator/TW-0191-browser-tab-cleanup.json"
+    },
+    "latest_archive_parent_postflight": {
+      "checked_at_utc": "2026-10-22T15:03:59.637Z",
+      "task_id": "TW-0580",
+      "batch_task_ids": [
+        "TW-0052",
+        "TW-0118",
+        "TW-0229",
+        "TW-0307",
+        "TW-0580"
+      ],
+      "file_id": "VP3qdtwFYNzzg6_-sazlO_KTo2",
+      "sha1": "E02A2951830D0424DA0FC6D8C7F143C631F75D9A",
+      "name": "EvilAngel-Drilllin' Hotties #02-Gaping Casey's Rude Asshole Drilled-Casey Calvert-TwitterClip-@cocotank_e3-Post2026.10.11-Release2017.05.09-1080p.mp4",
+      "parent_id": "VOlr3uyZgS8D3xr32COB4c4xo2",
+      "path": "My Twitter/found/EvilAngel-Drilllin' Hotties #02-Gaping Casey's Rude Asshole Drilled-Casey Calvert-TwitterClip-@cocotank_e3-Post2026.10.11-Release2017.05.09-1080p.mp4",
+      "source_directory_items_after": 309,
+      "found_directory_items_after": 292,
+      "source_listing_complete": true,
+      "found_listing_complete": true,
+      "transaction_ref": "runs/catalog-first-20261022-01/cloud-archive/catalog-first-tw-0580-archive-v1.json",
+      "index_reconciliation_ref": "runs/catalog-first-20261022-01/mytwitter-postarchive/reconciliation.json",
+      "index_updated": 5,
+      "index_moved": 5,
+      "index_renamed": 5,
+      "content_identity_changes": 0
+    },
+    "latest_live_inventory_readback": {
+      "objects": 599,
+      "files": 596,
+      "pages": 4,
+      "failures": [],
+      "folder_id": "VNvB8y4nygcAerVbrVeOTGfpo1",
+      "reconciliation_ref": "runs/tw0094-postarchive-scan/reconciliation.json",
+      "checkpoint_ref": "D:\\projects\\PikPak\\runs\\tw0094-postarchive-scan\\checkpoint.json",
+      "scan_ref": "runs/tw0094-postarchive-scan",
+      "path": "My Twitter",
+      "complete": true,
+      "read_at_utc": "2026-10-29T04:58:07.731Z",
+      "scope": "recursive_nonexcluded",
+      "cloud_backend": "official_cli",
+      "root_id": "VNvB8y4nygcAerVbrVeOTGfpo1",
+      "root_path": "My Twitter",
+      "counts": {
+        "pages": 4,
+        "observed_objects": 613,
+        "complete_directories": 4,
+        "excluded_directories": 0,
+        "incomplete_directories": 0,
+        "index_before": 47867,
+        "index_after": 47877,
+        "added": 10,
+        "updated": 9,
+        "moved": 6,
+        "renamed": 9,
+        "content_identity_changed": 0,
+        "no_longer_listed": 0,
+        "uncovered_rows_retained": 47264
+      },
+      "index_after_sha256": "c37459ac509372793397962e3c74432b5b6973c5515a1441a83ae85f9b644578",
+      "cloud_writes": 0,
+      "applied": true,
+      "started_at_utc": "2026-10-29T04:58:04.509Z",
+      "updated_at_utc": "2026-10-29T04:58:07.731Z"
+    },
+    "latest_independent_text_reviews": {
+      "_archived_ref": "archive/state-history-20261025/my_twitter-latest-independent-text-reviews.json",
+      "_archived_at_utc": "2026-10-24T20:35:00.000Z",
+      "entries": 137,
+      "note": "137 条 2026-10-16 独立文字复核记录；每条已有 result_ref 指向 runs/。"
+    },
+    "queue_snapshot": {
+      "schema_version": 1,
+      "source": "node scripts/workflow.mjs queue --limit 1",
+      "checked_at_utc": "2026-10-20T20:32:07Z",
+      "phase": "twitter",
+      "total": 283,
+      "actionable": 0,
+      "waiting_evidence": 171,
+      "blocked": 110,
+      "phase_paused": 2,
+      "manual_review": 0,
+      "needs_review": 0,
+      "cloud_facts_refreshed": false,
+      "note": "TW-0349 is blocked_policy; SHA-level restriction was recorded in per-file history and coverage-index revision 24. The current coverage audit loaded that constraint with no diagnostics; no cloud write occurred.",
+      "report_ref": "runs/tw0349-lens-triplet-20261021-04/coordinator/queue-after-TW-0349-policy-block.json"
+    },
+    "latest_cloud_metadata_review": {
+      "archive_eligibility_changed": false,
+      "file_id": "VOwSkEPW8vWS-jA2xYt5gvnGo2",
+      "readback_ref": "runs/my-twitter-archive-20261016/coordinator/tw0245-live-metadata-readback-20261016-01.json",
+      "task_revision": 6,
+      "live_readback": "128s, 1280x720, 20089098 bytes; matches task",
+      "sha1": "6C63DD8DC4939EDFEF9092B39D8CAF02C7B2FC9B",
+      "task_id": "TW-0245",
+      "prior_group_metadata_review_ref": "runs/my-twitter-archive-20261016/coordinator/tw0101-cloud-metadata-discrepancy-reconciliation-20261016-01.json",
+      "verified_before_utc": "2026-10-16T07:29:07Z"
+    },
+    "latest_pause_checkpoint": {
+      "reason": "用户明确要求暂停当前 Codex 归档目标；停止 My Twitter 全部未归档项的新领取。",
+      "scope": "当前 Codex Goal 覆盖的全部尚未归档 My Twitter 项目",
+      "recorded_at_utc": "2026-10-20T04:21:07Z",
+      "task_id": "TW-0068",
+      "task_revision": 72,
+      "run_id": "tw0068-triplets-20261020-30",
+      "cumulative_completed_rounds": 34,
+      "cumulative_unique_full_frame_timestamps": 102,
+      "task_ref": "state/tasks/TW-0068.json",
+      "summary_ref": "runs/tw0068-triplets-20261020-30/workers/coordinator/SUMMARY.md",
+      "review_ref": "runs/tw0068-triplets-20261020-30/workers/coordinator/TW-0068-run-30-review.json",
+      "resume_condition": "用户明确恢复 Codex 当前目标。"
+    },
+    "batch_coverage": {
+      "report_ref": "runs/tw0550-archive-20261018-01/coordinator/image-search-coverage-after-archive-20261018.json",
+      "generated_at_utc": "2026-10-18T15:51:05.898Z",
+      "twitter_nonterminal": {
+        "tasks": 311,
+        "research_status": {
+          "hold": 310,
+          "blocked": 1
+        },
+        "coverage": {
+          "coverage_unknown": 109,
+          "single_engine_usable": 78,
+          "dual_engine_usable": 100,
+          "pending_collection": 5,
+          "blocked": 11,
+          "association_conflict": 2,
+          "scope_unverified": 5,
+          "submission_uncertain": 1
+        },
+        "work_state": {
+          "waiting_evidence": 224,
+          "blocked": 87
+        },
+        "execution": {
+          "waiting_evidence": 224,
+          "blocked": 87
+        },
+        "with_associated_job": 201,
+        "with_usable_dual_engine_frame": 100,
+        "with_at_least_one_usable_engine": 178
+      },
+      "reconciliation_tasks": 113,
+      "conflicts": 4,
+      "priority_queue": 0
+    },
+    "requested_goal": {
+      "updated_at_utc": "2026-10-20T20:33:48.205Z",
+      "source": "explicit user instruction",
+      "status": "active",
+      "objective": "持续处理 My Twitter 中所有尚未归档且结论未确定的条目；按多帧搜图和公开来源研究寻找唯一场次，完成多特征视觉核验及官方署名/适用年龄核实后归档。",
+      "scope": "全部尚未归档的 My Twitter 条目，包括 waiting_evidence 与 blocked；先解决对应的历史覆盖、年龄、策略和技术门槛，不绕过门槛。",
+      "search_round_policy": "按用户 2026-10-19 的最新指示持续多轮：每轮完成三张不同时间点的未裁切完整代表帧及候选复核；一轮未唯一收敛时换新的时间点再搜，持续到唯一官方/授权场次成立或出现明确的文件级年龄、平台策略、技术或历史绑定门槛。复用同 SHA/job，不重复已完成输入，不以换帧或换引擎绕过平台拒绝；被门槛挡住时继续许可的公开文字研究并记录恢复条件。",
+      "thumbnail_triage": "自动用缩略图清晰度与图像相似度做候选排序，注意缩略图是否与查询帧一致；指标不作归因结论，归档前须实看候选静态预览及官方/授权场次页。",
+      "visual_confirmation": "核对面部整体呈现优先，并结合发色/发型、妆容、服饰、纹身等可区分特征、身形肤色姿态、道具布景和镜头；记录吻合与冲突。外貌不单独命名或确认，出演者姓名与年龄依据官方/授权文字。",
+      "archive_gate": "只在 exact file/片段与唯一官方/授权场次映射、人物多特征匹配、出演者官方署名及适用成年证据均充分时归档；否则保留 hold 并记录缺项。",
+      "next_action": "TW-0349 revision 30 is blocked by explicit Google Lens AI Overview refusals on 8.1s and 37.25s; the SHA-level restriction is present in file history and coverage-index revision 24, verified by the coverage report with zero diagnostics. Do not submit any further frame or alternate engine for this SHA. The Jeedoo marketplace still remains product-level only; its first gallery still was a binding declaration card, and remaining stills await the required action-time confirmation under Codex Computer Use policy. Continue permitted official text research and other unarchived tasks. Current queue: 283 nonterminal, 0 actionable, 171 waiting_evidence, 110 blocked, 2 phase_paused."
+    },
+    "search_flow_update": {
+      "updated_at_utc": "2026-10-18T14:33:18.209Z",
+      "status": "implemented_pending_live_acceptance",
+      "second_round_trigger": "complete first round, then no unique official/authorized scene after candidate review; all-empty remains automatic",
+      "thumbnail_triage_tool": "scripts/image-thumb-triage.py",
+      "second_round_decision_api": "node scripts/image-search-triplets.mjs request-second-round <config.json> --decision <decision.json>",
+      "evidence_ref": "docs/workflows/image-search-batch.md",
+      "next_live_acceptance_task": null,
+      "last_live_attempt": {
+        "task_id": "TW-0500",
+        "task_revision": 9,
+        "final_task_revision": 10,
+        "run_id": "tw0500-triplets-20261018-02",
+        "decision": "first_round_unique_official_scene",
+        "final_outcome": "results_captured_and_archived",
+        "required_engine": "google_lens",
+        "frame_count": 3,
+        "evidence_ref": "runs/tw0500-triplets-20261018-02/workers/coordinator/TW-0500-official-scene-review.json",
+        "archive_transaction_ref": "runs/tw0500-triplets-20261018-02/cloud-archive/tw0500-archive-20261018-01.json",
+        "checked_at_utc": "2026-10-18T14:57:42.751Z"
+      },
+      "last_all_empty_auto_retry": {
+        "task_id": "TW-0502",
+        "task_revision": 13,
+        "run_id": "tw0502-triplets-20261018-03",
+        "decision": "first_round_all_empty_auto_retry",
+        "final_outcome": "empty_after_retry",
+        "required_engine": "google_lens",
+        "frame_count": 6,
+        "evidence_refs": [
+          "runs/tw0502-triplets-20261018-03/workers/coordinator/TW-0502-triplet-round-0.json",
+          "runs/tw0502-triplets-20261018-03/workers/coordinator/TW-0502-triplet-round-1.json",
+          "runs/tw0502-triplets-20261018-03/workers/coordinator/TW-0502-round-and-official-scene-review.json"
+        ],
+        "recorded_at_utc": "2026-10-18T14:27:04.432Z"
+      },
+      "previous_policy_blocked_attempt": {
+        "task_id": "TW-0522",
+        "task_revision": 10,
+        "decision": "blocked_policy",
+        "evidence_ref": "runs/my-twitter-archive-20261018/coordinator/tw0522-lens-policy-refusal.json",
+        "checked_at_utc": "2026-10-18T13:50:30Z",
+        "remaining_frames_submitted": false,
+        "required_engine": "google_lens"
+      },
+      "next_live_acceptance_reason": "手动 no_unique_official_scene 第二轮分支仍待真实验收；TW-0500 首轮通过唯一官方场次复核，因此没有启动第二轮。TW-0522 的 Lens policy block 仍禁止换帧绕过；待筛得一个完整首轮有结果但经候选审核仍无唯一官方场次、且通过历史/年龄/时长门槛的任务后，再验收手动第二轮分支。"
+    },
+    "image_search_coverage": {
+      "report_ref": "runs/tw0246-google-lens-triplet-20261021-01/coordinator/TW-0246-coverage-after-policy-block.json",
+      "generated_at_utc": "2026-10-20T19:24:55.815Z",
+      "source": "local_task_and_image_job_cache",
+      "cloud_facts_refreshed": false,
+      "inventory_complete": true,
+      "nonterminal": {
+        "tasks": 283,
+        "waiting_evidence": 173,
+        "blocked": 110,
+        "phase_paused": 2
+      },
+      "note": "Local task/job-cache snapshot after recording TW-0246 Google Lens blocked_policy. The new policy gate prevents frame resubmission for that SHA. This report does not refresh cloud facts or confirm any source."
+    },
+    "checked_at_utc": "2026-10-20T20:33:48.205Z"
+  },
+  "latest_frame_search_review": "runs/tw0349-lens-triplet-20261021-04/coordinator/TW-0349-Google-Lens-policy-refusal.json",
+  "latest_twitter_hold_review": {
+    "task_id": "TW-0260",
+    "related_task_ids": [
+      "TW-0237",
+      "TW-0286",
+      "TW-0101",
+      "TW-0081",
+      "TW-0560",
+      "TW-0116",
+      "TW-0102",
+      "TW-0155",
+      "TW-0164",
+      "TW-0349",
+      "TW-0076",
+      "TW-0079",
+      "TW-0059",
+      "TW-0208",
+      "TW-0210",
+      "TW-0260",
+      "TW-0416",
+      "TW-0467"
+    ],
+    "task_revision": 9,
+    "checked_at_utc": "2026-10-20T21:40:32.036Z",
+    "disposition": "This progress batch completed Jeedoo gallery review and new public-text checks for TW-0076, TW-0079, TW-0059, TW-0208, TW-0210, and TW-0260. No item gained a unique official/authorized target-to-scene bridge with the required credits/age evidence. A bounded TW-0300..0499 triage found no unsearched route to run.",
+    "ref": "runs/tw-next-unarchived-route-20261021-07/coordinator/current-turn-progress.json",
+    "related_review_refs": [
+      "runs/tw0237-lens-triplets-20261021-01/workers/coordinator/TW-0237-triplet-preparation-blocked.json",
+      "runs/tw0237-xbiz-exact-key-20261021-01/coordinator/TW-0237-XBIZ-exact-key-query-review.json",
+      "runs/tw0277-evilangel-catalog-crosscheck-20261021-01/coordinator/TW-0277-Evil-Angel-exact-title-and-target-key-review.json",
+      "runs/tw0286-missing-job-ref-reconciliation-20261021-01/coordinator/TW-0286-job-reference-reconciliation.json",
+      "runs/tw-next-unarchived-route-20261021-06/coordinator/current-turn-progress.json",
+      "runs/tw0349-jeedoo-gallery-static-review-20261021-01/coordinator/TW-0349-Jeedoo-static-gallery-2-20-review.json",
+      "runs/tw0349-jeedoo-gallery-static-review-20261021-01/coordinator/TW-0349-browser-tab-cleanup-after-static-gallery.json",
+      "runs/tw0349-jeedoo-gallery-static-review-20261021-01/coordinator/coverage-after-static-gallery-review.json",
+      "runs/tw0076-evilangel-exact-title-20261021-01/coordinator/TW-0076-True-Anal-official-title-index-search.json",
+      "runs/tw0079-dirty-auditions-official-text-20261021-01/workers/text_tw0079_independent/report.json",
+      "runs/tw0059-independent-authorized-text-20261021-01/workers/text_tw0059_independent/report.json",
+      "runs/tw0155-aebn-exact-title-20261021-01/coordinator/TW-0155-AEBN-exact-title-query-review.json",
+      "runs/tw0164-retailer-authority-and-crosslist-20261021-01/coordinator/TW-0164-Adult-DVD-Empire-authority-and-title-query-review.json",
+      "runs/tw-next-unarchived-route-20261021-07/coordinator/coverage-after-public-text-batch.json",
+      "runs/tw0208-evilangel-exact-status-20261021-01/coordinator/TW-0208-Evil-Angel-exact-status-query.json",
+      "runs/tw0210-rightsholder-ave-authorization-search-20261021-01/coordinator/TW-0210-True-Anal-AVE-authorization-search.json",
+      "runs/tw0260-aebn-title-search-20261021-01/coordinator/TW-0260-AEBN-title-search.json",
+      "runs/tw-next-text-route-20261021-01/workers/tw_text_route_worker/report.json"
+    ]
+  },
+  "browser": {
+    "browser": "Microsoft Edge via ChatGPT extension",
+    "browser_id": "3",
+    "edge_version": "155.0.4283.45",
+    "extension_instance_id": "a9d96d15-cf2c-43fc-9716-295bee6fa547",
+    "extension": {
+      "extension_settings_page": "Blocked by browser URL policy; no alternate route used.",
+      "update_available": null,
+      "official_store_snapshot_version": "1.26.901.11451",
+      "installed_active_version": "1.26.1006.11559",
+      "update_action": "Active local version 1.26.1006.11559 is newer than the official store snapshot 1.26.901.11451. The snapshot is stale, so the latest available package could not be conclusively determined; no install action was performed."
+    },
+    "latest_check_ref": "runs/my-twitter-archive-20261016/coordinator/browser-maintenance-twitter-20261016-tw0106-138s-cleanup.json",
+    "latest_check": {
+      "schema_version": 1,
+      "run_id": "my-twitter-archive-20261016",
+      "checked_at_utc": "2026-10-16T05:06:52Z",
+      "browser": "Microsoft Edge via ChatGPT extension",
+      "browser_id": "3",
+      "extension_instance_id": "a9d96d15-cf2c-43fc-9716-295bee6fa547",
+      "scope": "TW-0106 recovery/collection of old 2s query and new 138s independent-frame query; cleanup after results were recorded.",
+      "closed_tabs": [
+        {
+          "tab_id": "1549900246",
+          "type": "TW-0106 original 2s Google Lens query",
+          "state": "Closed after the saved query was observed as expired and no further supported recovery remained."
+        },
+        {
+          "tab_id": "1549900249",
+          "type": "TW-0106 original 2s Yandex query",
+          "state": "Closed after its full-frame third-party results were recorded."
+        },
+        {
+          "tab_id": "1549900258",
+          "type": "TW-0106 independent 138s Google Lens query",
+          "state": "Closed after same-job collection; scope adjustment cap exhausted and no source attribution was established."
+        },
+        {
+          "tab_id": "1549900261",
+          "type": "TW-0106 independent 138s Yandex query",
+          "state": "Closed after full-frame third-party results were recorded."
+        }
+      ],
+      "closed_search_tabs_this_check": 2,
+      "closed_search_tabs_this_turn": 4,
+      "closed_search_tabs_total": 343,
+      "closed_search_tabs_this_run": 343,
+      "closed_source_tabs_this_check": 0,
+      "closed_source_tabs_this_turn": 0,
+      "closed_source_tabs_total": 60,
+      "closed_source_tabs_this_run": 39,
+      "current_search_tabs": 0,
+      "current_task_search_tabs": 0,
+      "pending_close": 0,
+      "visible_unclosable": 0,
+      "active_pending_queries": 0,
+      "user_tabs_preserved": [
+        "1549896959",
+        "1549897210",
+        "1549899283"
+      ],
+      "final_inventory": [
+        "1549896959",
+        "1549897210",
+        "1549899283"
+      ],
+      "extension": {
+        "installed_active_version": "1.26.1006.11559",
+        "official_store_snapshot_version": "1.26.901.11451",
+        "update_available": null,
+        "latest_package_check": "Local active version is newer than the stale official store snapshot; no newer package was surfaced."
+      }
+    },
+    "closed_search_tabs": 489,
+    "closed_search_tabs_total": 489,
+    "closed_search_tabs_this_check": 0,
+    "closed_search_tabs_this_turn": 0,
+    "closed_search_tabs_this_run": 0,
+    "closed_source_tabs_this_check": 1,
+    "closed_source_tabs_this_turn": 1,
+    "closed_source_tabs_total": 112,
+    "closed_source_tabs_this_run": 1,
+    "current_search_tabs": 0,
+    "current_source_tabs": 0,
+    "pending_close_current_search_tabs": 0,
+    "visible_unclosable_current_search_tabs": 0,
+    "active_pending_queries": 0,
+    "pending_close_current_source_tabs": 0,
+    "visible_unclosable_current_source_tabs": 0,
+    "checked_at_utc": "2026-10-20T21:23:37Z",
+    "latest_inventory_check_ref": "runs/tw0349-jeedoo-gallery-static-review-20261021-01/coordinator/TW-0349-browser-tab-cleanup-after-static-gallery.json",
+    "latest_inventory_check_at_utc": "2026-10-20T21:23:37Z",
+    "latest_inventory_check": {
+      "schema_version": 1,
+      "run_id": "tw0349-jeedoo-gallery-static-review-20261021-01",
+      "checked_at_utc": "2026-10-20T21:23:37Z",
+      "browser": "Microsoft Edge via ChatGPT extension",
+      "browser_id": "3",
+      "scope": "Fresh final inventory after TW-0349 still review; close the exact Jeedoo project tab after observations were saved.",
+      "closed_tabs": [
+        {
+          "type": "Jeedoo product/gallery source tab for TW-0349",
+          "action": "closed_after_evidence_saved",
+          "tab_id": "1549905392",
+          "url": "https://www.jeedoo.com/product/2161837-Anal-Only-Auditions/"
+        }
+      ],
+      "closed_source_tabs": [
+        {
+          "action": "closed_after_evidence_saved",
+          "tab_id": "1549905392",
+          "url": "https://www.jeedoo.com/product/2161837-Anal-Only-Auditions/"
+        }
+      ],
+      "closed_source_tabs_this_check": 1,
+      "closed_source_tabs_this_turn": 1,
+      "closed_source_tabs_this_run": 1,
+      "closed_source_tabs_total": 112,
+      "current_search_tabs": 0,
+      "current_task_search_tabs": 0,
+      "current_source_tabs": 0,
+      "current_task_source_tabs": 0,
+      "pending_close": 0,
+      "visible_unclosable": 0,
+      "active_pending_queries": 0,
+      "pending_close_current_source_tabs": 0,
+      "visible_unclosable_current_source_tabs": 0,
+      "user_tabs_preserved": [
+        "1549905389",
+        "1549904720",
+        "1549903350"
+      ],
+      "precheck_missing_tab_ids": [],
+      "final_inventory": [
+        {
+          "title": "抖音精选电脑版 - 抖音旗下优质视频平台",
+          "tab_id": "1549905389",
+          "url": "https://www.douyin.com/jingxuan?modal_id=7695355610572803370",
+          "action": "preserved_user_tab"
+        },
+        {
+          "title": "新建标签页",
+          "tab_id": "1549904720",
+          "url": "edge://newtab/",
+          "action": "preserved_user_tab"
+        },
+        {
+          "title": "新建标签页",
+          "tab_id": "1549903350",
+          "url": "edge://newtab/",
+          "action": "preserved_user_tab"
+        }
+      ],
+      "verification": "Fresh Edge inventory contained the pre-existing Douyin tab and two blank tabs only; Jeedoo project tab 1549905392 was absent."
+    },
+    "current_task_search_tabs": 0,
+    "current_task_source_tabs": 0,
+    "closed_source_tabs": 112,
+    "user_tabs_preserved": [
+      "1549905389",
+      "1549904720",
+      "1549903350"
+    ]
+  },
+  "batch_image_search": {
+    "status": "complete_current_scope",
+    "run_id": "frame-speed-20261018",
+    "plan_ref": "docs/workflows/image-search-batch.md",
+    "progress_ref": "state/image-search/implementation.json",
+    "next_action": "使用 docs/status/image-search.md 定位 triplets/frame_speed；按现有短流程与任务状态继续，复用已保存原帧、SHA/job与结果。当前 Lens 技术验收和抽帧优化均已完成。",
+    "updated_at_utc": "2026-10-18T11:52:21.079Z",
+    "implementation_complete": true,
+    "verification_ref": "runs/frame-speed-20261018/verification.json",
+    "blocker": null,
+    "business_pilot_status": "automatic_lens_query_complete_no_links",
+    "business_pilot_ref": "runs/image-search-latency-20261018/workers/coordinator/business-validation.json",
+    "coverage_snapshot_ref": "runs/image-search-latency-20261018/workers/coordinator/coverage-final.json",
+    "optimization": {
+      "status": "implemented_and_real_tested_with_scope_limits",
+      "run_id": "image-search-latency-20261018",
+      "progress_ref": "runs/image-search-latency-20261018/progress.json",
+      "result_ref": "runs/image-search-latency-20261018/workers/coordinator/business-validation.json",
+      "verification_ref": "runs/image-search-latency-20261018/verification.json",
+      "updated_at_utc": "2026-10-18T06:38:48.703Z"
+    },
+    "triplets": {
+      "status": "implemented_verified_and_live_passed",
+      "run_id": "image-search-triplets-live-20261018",
+      "plan_ref": "runs/image-search-triplets-20261018/PLAN.md",
+      "progress_ref": "runs/image-search-triplets-live-20261018/progress.json",
+      "verification_ref": "runs/image-search-triplets-live-20261018/verification.json",
+      "implementation_complete": true,
+      "live_acceptance_complete": true,
+      "updated_at_utc": "2026-10-18T10:13:03.536Z",
+      "live": {
+        "status": "complete_lens_live_validation",
+        "run_id": "image-search-triplets-live-20261018",
+        "progress_ref": "runs/image-search-triplets-live-20261018/progress.json",
+        "verification_ref": "runs/image-search-triplets-live-20261018/verification.json",
+        "report_ref": "runs/image-search-triplets-live-20261018/workers/coordinator/REPORT.md",
+        "implementation_complete": true,
+        "live_acceptance_complete": true,
+        "engine_scope": "google_lens_only",
+        "updated_at_utc": "2026-10-18T10:13:03.536Z"
+      },
+      "implementation_run_id": "image-search-triplets-20261018"
+    },
+    "frame_speed": {
+      "status": "complete",
+      "run_id": "frame-speed-20261018",
+      "progress_ref": "runs/frame-speed-20261018/progress.json",
+      "verification_ref": "runs/frame-speed-20261018/verification.json",
+      "report_ref": "runs/frame-speed-20261018/workers/coordinator/REPORT.md",
+      "updated_at_utc": "2026-10-18T11:44:15.475Z"
+    },
+    "historical_initial_scope_ref": "state/image-search/implementation.json#/historical_initial_scope",
+    "status_doc_ref": "docs/status/image-search.md",
+    "engine_scope": "google_lens_only_yandex_skipped"
+  },
+  "latest_twitter_archive_review": {
+    "task_id": "TW-0128",
+    "related_task_ids": [],
+    "task_revision": 25,
+    "archived_at_utc": "2026-10-20T17:58:46.237Z",
+    "cloud_path": "My Twitter/found",
+    "files": [
+      {
+        "sha1": "FCA325F3695930C6C4B384D3EBF8228ADCD7B9AC",
+        "cloud_path": "My Twitter/found/Evil Angel-Slut Auditions-Blonde Doll Chloe Couture Spreads Her Sweet Holes for Mike Adriano-Chloe Cherry-TwitterClip-@Cocotank_e3-Post2026.07.29-Release2016.07.20-1080p.mp4",
+        "file_id": "VOyo1MLnAbUmdIzGm1FdfK0jo2"
+      }
+    ],
+    "file_sha1": "FCA325F3695930C6C4B384D3EBF8228ADCD7B9AC",
+    "disposition": "Google Lens triplet at 627.6s/2092.187573s/4181.375147s; one unique Forbidden Fruits authorized retailer product page 423078. Static preview comparison across all three frames plus series, studio/director, performer-profile link, XBIZ Chloe Couture→Chloe Cherry alias and adult-career timing evidence converged. Target 69m44s fits retailer minute-rounded 1h9min. Retailer 2257 statement is source/custodian representation rather than direct producer-record inspection; no separate Evil Angel master-catalog key surfaced. Renamed and moved after fresh complete preflight; both cloud actions individually verified; fresh CLI postwrite readbacks show target ID/SHA in My Twitter/found and absent from source; recursive scan/reconciliation applied with no content identity changes.",
+    "round0_ref": "runs/tw0128-lens-triplet-20261021-03/workers/coordinator/TW-0128-triplet-round-0.json",
+    "candidate_review_ref": "runs/tw0128-lens-triplet-20261021-03/workers/coordinator/TW-0128-forbidden-fruits-static-preview-review.json",
+    "final_decision_ref": "runs/tw0128-lens-triplet-20261021-03/coordinator/TW-0128-final-scene-decision.json",
+    "archive_manifest_ref": "runs/tw0128-lens-triplet-20261021-03/cloud-archive/tw0128-blonde-doll-chloe-cherry-archive-20261021-01.manifest.json",
+    "archive_transaction_ref": "runs/tw0128-lens-triplet-20261021-03/cloud-archive/tw0128-blonde-doll-chloe-cherry-archive-20261021-01.json",
+    "postwrite_readback_ref": "runs/tw0128-lens-triplet-20261021-03/coordinator/TW-0128-postwrite-cli-get-readback.json",
+    "source_directory_readback_ref": "runs/tw0128-lens-triplet-20261021-03/coordinator/TW-0128-postwrite-source-directory-readback.json",
+    "destination_directory_readback_ref": "runs/tw0128-lens-triplet-20261021-03/coordinator/TW-0128-postwrite-destination-directory-readback.json",
+    "index_reconciliation_ref": "runs/tw0128-lens-triplet-20261021-03/mytwitter-postarchive-refresh/root/reconciliation.json",
+    "recursive_refresh_ref": "runs/tw0128-lens-triplet-20261021-03/mytwitter-postarchive-refresh/root",
+    "tab_cleanup_ref": "runs/tw0128-lens-triplet-20261021-03/coordinator/TW-0128-browser-tab-cleanup.json"
+  },
+  "image_search_coverage": {
+    "report_ref": "runs/tw-next-unarchived-route-20261021-07/coordinator/coverage-after-public-text-batch.json",
+    "generated_at_utc": "2026-10-20T21:40:32.036Z",
+    "source": "local_task_and_image_job_cache",
+    "cloud_facts_refreshed": false,
+    "inventory_complete": true,
+    "nonterminal": {
+      "tasks": 283,
+      "waiting_evidence": 172,
+      "blocked": 109,
+      "phase_paused": 2
+    },
+    "note": "Coverage index loaded with zero diagnostics. 101 reconciliation tasks remain with zero missing job references. No priority image jobs auto-dispatch; recorded same-SHA Lens policy blocks remain enforced."
+  },
+  "catalog_first_20261022": {
+    "run_id": "catalog-first-20261022-01",
+    "status": "phase1_strong_candidates_archived",
+    "updated_at_utc": "2026-10-22T15:03:59.637Z",
+    "catalog_scenes": 23563,
+    "network_tasks": 140,
+    "tasks_with_candidates": 128,
+    "strong_candidates": 5,
+    "strong_archived": 5,
+    "tasks_without_candidates": 12,
+    "remaining_with_candidates": 123,
+    "score_bands_after_archive": {
+      "model_in_name": 32,
+      "runtime_or_context": 73,
+      "weak": 18
+    },
+    "catalog_summary_ref": "runs/catalog-first-20261022-01/coordinator/catalog-summary.md",
+    "candidate_summary_ref": "runs/catalog-first-20261022-01/coordinator/candidate-summary.json",
+    "candidate_manifest_ref": "runs/catalog-first-20261022-01/coordinator/candidate-manifest.json",
+    "visual_confirmation_summary_ref": "runs/catalog-first-20261022-01/coordinator/visual-confirmation-summary.json",
+    "postarchive_scan_ref": "runs/catalog-first-20261022-01/mytwitter-postarchive/checkpoint.json",
+    "reconciliation_ref": "runs/catalog-first-20261022-01/mytwitter-postarchive/reconciliation.json",
+    "found_items": 292,
+    "my_twitter_source_items": 309,
+    "drive_index_rows_after": 47867,
+    "duplicates_left_at_source": [
+      {
+        "task_id": "TW-0118",
+        "duplicate_review_id": "TW-0126",
+        "file_id": "VOysnjxAFTWubwUMyusfSCC4o2",
+        "sha1": "AAFA5B8A2EE4D614D90F3E80532FE8AEF169A444",
+        "reason": "exact duplicate SHA-1; only one copy moved, no delete"
+      }
+    ],
+    "archived": [
+      {
+        "task_id": "TW-0052",
+        "file_id": "VP-wSIoMGHtBL9T32LVSICnjo2",
+        "scene": "Six-Foot Amazonian's Porn Audition",
+        "movie": "Slut Auditions #02",
+        "performers": [
+          "Elena Koshka"
+        ],
+        "release_date": "2016-11-14",
+        "runtime": "57:34",
+        "resolution": "3840x2160"
+      },
+      {
+        "task_id": "TW-0118",
+        "file_id": "VOzBiODmVXrDxCH3REEvZdS0o2",
+        "scene": "Gaping Casey's Rude Asshole Drilled",
+        "movie": "Drillin' Hotties #02",
+        "performers": [
+          "Casey Calvert"
+        ],
+        "release_date": "2017-05-09",
+        "runtime": "47:11",
+        "resolution": "1920x1080"
+      },
+      {
+        "task_id": "TW-0229",
+        "file_id": "VOwX2pSHpE4djwvggH6UxwNjo2",
+        "scene": "Big-Assed AJ's Enema + Juicy Sodomy",
+        "movie": "Ass Fucking Sessions #02",
+        "performers": [
+          "AJ Applegate"
+        ],
+        "release_date": "2016-09-12",
+        "runtime": "1:02:48",
+        "resolution": "1920x1080"
+      },
+      {
+        "task_id": "TW-0307",
+        "file_id": "VOvLgAOjrGpUIX3IW0wrLJq6o2",
+        "scene": "Asshole Training, Scene #03",
+        "movie": "Asshole Training",
+        "performers": [
+          "Casey Calvert"
+        ],
+        "release_date": "2015-08-21",
+        "runtime": "50:19",
+        "resolution": "1920x1080"
+      },
+      {
+        "task_id": "TW-0580",
+        "file_id": "VP3qdtwFYNzzg6_-sazlO_KTo2",
+        "scene": "Gaping Casey's Rude Asshole Drilled",
+        "movie": "Drillin' Hotties #02",
+        "performers": [
+          "Casey Calvert"
+        ],
+        "release_date": "2017-05-09",
+        "runtime": "47:11",
+        "resolution": "1920x1080"
+      }
+    ],
+    "next_actions": {
+      "candidate_batch": "Process the remaining 123 network tasks with catalog candidates, starting with model_in_name and exact-runtime groups.",
+      "no_candidate_batch": "Recover duration/metadata for TW-0428, TW-0435, TW-0436, TW-0442, TW-0450, TW-0457, TW-0458, TW-0461, TW-0478, TW-0482, TW-0489, TW-0491, then rerun matching.",
+      "visual_rule": "Official scene page credit plus unique official static-preview/frame match; no appearance-only naming."
+    },
+    "tab_cleanup_ref": "runs/catalog-first-20261022-01/coordinator/tab-cleanup.json",
+    "verification_ref": "runs/catalog-first-20261022-01/coordinator/verification.json",
+    "summary_ref": "runs/catalog-first-20261022-01/coordinator/SUMMARY.md",
+    "nonterminal_tasks_after": 278
+  },
+  "updated_at": "2026-11-09T07:22:56.686634+00:00",
+  "updated_at_utc": "2026-11-16T21:12:17.143Z",
+  "source_discovery_pipeline": {
+    "status": "implemented_phase1_5_candidate_rollout",
+    "plan_ref": "docs/plans/source-discovery-pipeline.md",
+    "created_at_utc": "2026-10-23T00:00:00Z",
+    "approved_at_utc": "2026-10-22T16:58:00Z",
+    "implementation_status": "phase5_candidate_rollout_complete_s3_pending",
+    "scope": "source discovery only; no visual confirmation, no archive, no cloud writes",
+    "awaiting": "S3 executor for 233 S3 tasks; 28 remaining S4 visual tasks; candidate preview image source; coordinator archive review",
+    "approved_rules": [
+      "tier-D duration-only matches are not candidates",
+      "20 tasks per batch, max 3 candidates and 6 queries per task",
+      "IAFD/ThePornDB/IMDb only as secondary cross-checks"
+    ],
+    "evaluation_ref": "runs/source-discovery-evaluation-20261023/summary.json",
+    "evaluation_completed_at_utc": "2026-10-22T16:41:49Z",
+    "image_search_hardening_ref": "runs/image-search-hardening-20261023/SUMMARY.md",
+    "one_click_test_ref": "runs/image-search-hardening-20261023/one-click-test.json",
+    "frame_quality_ref": "runs/frame-quality-audit-20261023/frame-quality.json",
+    "cua_adapter_decision": "implemented_via_codex_browser_bridge; text_pipeline_still_independent",
+    "chatgpt_bridge": {
+      "package": "@delicious233/codex-browser-bridge",
+      "version": "1.11.4",
+      "reusable": true,
+      "recommended_role": "experimental_backend_only"
+    },
+    "image_search_pilot": {
+      "status": "completed_with_recovery",
+      "run_id": "image-search-pilot-20261023",
+      "tasks": 10,
+      "ready": 4,
+      "query_complete_no_links": 4,
+      "awaiting_query_scope": 1,
+      "upload_failed": 1,
+      "total_matches": 51,
+      "official_matches": 0,
+      "summary_ref": "runs/image-search-pilot-20261023/SUMMARY.md",
+      "final_ref": "runs/image-search-pilot-20261023/pilot-final.json",
+      "policy_recovery_ref": "runs/image-search-pilot-20261023/policy-refusals-recollection.json",
+      "note": "AI Overview refusals recovered via full-frame range calibration; TW-0330 recovered 1 match; no policy bypass."
+    },
+    "phases": {
+      "phase_1_profile": {
+        "status": "complete",
+        "tasks": 278,
+        "pipeline_files": 278,
+        "duration_from_metadata": 220,
+        "duration_from_pikpak_get": 1,
+        "duration_unavailable": 57,
+        "summary_ref": "runs/research-profile-20261023/summary.json"
+      },
+      "phase_2_candidates": {
+        "status": "complete",
+        "matched_tasks": 248,
+        "negative_tasks": 30,
+        "candidate_coverage_tasks": 49,
+        "tiers": {
+          "A": 6,
+          "B": 43,
+          "C": 0,
+          "D": 186,
+          "E": 13,
+          "none": 30
+        },
+        "weak_only_tasks": 199,
+        "candidate_index_ref": "research/catalogs/candidate-index.json",
+        "summary_ref": "runs/research-candidates-20261023/summary.json"
+      },
+      "phase_3_scaffolding": {
+        "status": "complete",
+        "modules": [
+          "scripts/lib/research-packets.mjs",
+          "scripts/lib/research-validation.mjs"
+        ],
+        "templates": [
+          "docs/templates/research-result.schema.json",
+          "docs/templates/research-worker-packet.md"
+        ],
+        "tests": "23/23"
+      },
+      "phase_4_pilot": {
+        "status": "complete",
+        "run_id": "research-pilot-20261023",
+        "tasks": 10,
+        "valid": 10,
+        "schema_failures": 0,
+        "duplicate_queries": 0,
+        "needs_visual": 9,
+        "reject": 1,
+        "confirmed_text": 0,
+        "blocked": 0,
+        "cloud_writes": 0,
+        "task_state_writes": 0,
+        "summary_ref": "runs/research-pilot-20261023/SUMMARY.md",
+        "final_ref": "runs/research-pilot-20261023/pilot-final.json"
+      },
+      "phase_5_rollout": {
+        "status": "candidate_rollout_complete",
+        "batches": [
+          {
+            "run_id": "research-batch-20261023-02",
+            "tasks": 20,
+            "valid": 20,
+            "needs_visual": 20,
+            "confirmed_text": 0,
+            "blocked": 0,
+            "within_task_duplicate_queries": 0,
+            "cloud_writes": 0,
+            "summary_ref": "runs/research-batch-20261023-02/SUMMARY.md"
+          },
+          {
+            "run_id": "research-batch-20261023-03",
+            "tasks": 13,
+            "valid": 13,
+            "needs_visual": 8,
+            "confirmed_text": 0,
+            "blocked": 5,
+            "within_task_duplicate_queries": 0,
+            "cloud_writes": 0,
+            "summary_ref": "runs/research-batch-20261023-03/SUMMARY.md"
+          },
+          {
+            "run_id": "research-batch-20261023-04",
+            "tasks": 6,
+            "valid": 6,
+            "needs_visual": 2,
+            "confirmed_text": 0,
+            "blocked": 4,
+            "within_task_duplicate_queries": 0,
+            "cloud_writes": 0,
+            "summary_ref": "runs/research-batch-20261023-04/SUMMARY.md"
+          }
+        ],
+        "remaining": {
+          "s2_text_verify": 0,
+          "s3_key_expansion": 233,
+          "s4_ready_visual": 28,
+          "s5_wait_blocked": 17
+        },
+        "note": "49 个 A/B 候选任务已全部处理；0 confirmed_text，多数 B 任务只有 performer name 没有场次标题；下一步 S3 key expansion。"
+      }
+    },
+    "updated_at_utc": "2026-10-22T20:18:51.770Z"
+  },
+  "cua_bridge_adapter": {
+    "status": "complete_live_verified",
+    "plan_ref": "docs/plans/cua-bridge-adapter.md",
+    "tool_ref": "docs/tools/image-search-bridge.md",
+    "bridge": {
+      "package": "@delicious233/codex-browser-bridge",
+      "version": "1.11.4",
+      "license": "MIT",
+      "install_path": "%LOCALAPPDATA%\\PikPakTools\\codex-browser-bridge"
+    },
+    "modules": [
+      "scripts/lib/codex-bridge-client.mjs",
+      "scripts/lib/cua-bridge-adapter.mjs",
+      "scripts/image-search-bridge.mjs"
+    ],
+    "runner_change": "runImage accepts optional skipEngines",
+    "tests": {
+      "cua_bridge_adapter": "8/8",
+      "existing_image_search": "162/162",
+      "image_search_browser": "58/58",
+      "adapter_runner_integration_slots": "36/36"
+    },
+    "live_acceptance": {
+      "run_id": "tw0339-bridge-20261023-01",
+      "task_id": "TW-0339",
+      "frame_sha256": "1b3983bc1892ee3ba1205268371bdd16199b2a8e93e9fa12d12b02a10bb2e344",
+      "engine": "google_lens",
+      "status": "ready",
+      "full_frame_verified": true,
+      "matches": 23,
+      "official_matches": 0,
+      "total_ms": 14826,
+      "captcha": false,
+      "leftover_tab": false,
+      "result_ref": "runs/tw0339-bridge-20261023-01/workers/coordinator/bridge-result.json",
+      "job_ref": "state/image-search/jobs/image-5d90efca97b9cbb7753f449461a57f8a.json",
+      "summary_ref": "runs/tw0339-bridge-20261023-01/SUMMARY.md"
+    },
+    "cloud_writes": 0,
+    "updated_at_utc": "2026-10-22T17:31:05.271Z",
+    "policy_refusal_recovery": {
+      "status": "verified",
+      "fix": "AI Overview refusal continues collection when images/sliders/result links exist; range controls calibrated to full frame.",
+      "jobs": [
+        "TW-0260",
+        "TW-0330",
+        "TW-0334",
+        "TW-0356"
+      ],
+      "ready_after": [
+        "TW-0330"
+      ],
+      "no_links_after": [
+        "TW-0260",
+        "TW-0334",
+        "TW-0356"
+      ],
+      "evidence_ref": "runs/image-search-pilot-20261023/policy-refusals-recollection.json"
+    }
+  },
+  "parallel_group_execution": {
+    "status": "pilot_complete_s3_executor_pending",
+    "plan_ref": "docs/plans/parallel-group-execution.md",
+    "created_at_utc": "2026-10-23T00:00:00Z",
+    "scope": "subagents handle 5-10 tasks each through S4 visual decision or S5; coordinator rechecks and archives",
+    "archive_owner": "coordinator",
+    "worker_writes": [
+      "research/items/<ID>/result.json",
+      "research/items/<ID>/visual-result.json",
+      "research/items/<ID>/pipeline.json",
+      "state/search-ledger/<ID>.jsonl",
+      "runs/<runId>/groups/<groupId>/",
+      "runs/<runId>/workers/<workerId>/"
+    ],
+    "worker_forbidden": [
+      "state/tasks/<ID>.json",
+      "research/items/<ID>/archive-approval.json",
+      "cloud writes",
+      "archive writes",
+      "other group task files"
+    ],
+    "steps": {
+      "rules_doc": "complete",
+      "preview_images": "complete",
+      "visual_module": "complete",
+      "group_worker": "partial_s2_s4_s3_queue",
+      "group_dispatch": "complete",
+      "validator": "partial_visual_done_budget_pending",
+      "coordinator_review": "tool_complete_not_run",
+      "tests": "36_passing_pending_s3_loop",
+      "pilot": "complete_2x5",
+      "rollout": "pending_s3_executor_and_preview_sources"
+    },
+    "updated_at_utc": "2026-10-22T20:18:25.184Z",
+    "pilot_20261023": {
+      "run_id": "research-group-pilot-20261023",
+      "groups": 2,
+      "tasks": 10,
+      "visual_decisions": 10,
+      "visual_rejected": 3,
+      "visual_capability_blocked": 7,
+      "visual_confirmed": 0,
+      "archived": 0,
+      "task_state_writes": 0,
+      "cloud_writes": 0,
+      "summary_ref": "runs/research-group-pilot-20261023/SUMMARY.md"
+    }
+  },
+  "twitter_catalog_expansion": {
+    "status": "complete",
+    "last_ingested_studio": "julesjordan",
+    "scenes_added": 8,
+    "previews_added": 48,
+    "total_siglip_visual_vectors": 15513,
+    "verified_task": "TW-0270",
+    "verified_task_status": "auto_accept",
+    "updated_at_utc": "2026-11-09T07:22:56.686634+00:00",
+    "cloud_writes": 0
+  },
+  "vlm_upgrade": {
+    "status": "phase1_to_phase3_production_complete",
+    "current_phase": "phase4_catalog_gap_backfill_and_workbench_review",
+    "plan_ref": "docs/plans/vlm-final-judge-and-pipeline-upgrade.md",
+    "baseline_snapshot": {
+      "results_ref": "runs/twitter-match-current/results.json",
+      "total": 272,
+      "auto_accept": 84,
+      "needs_review": 183,
+      "abstain": 3,
+      "blocked_no_frames": 2,
+      "blocked_no_candidates": 0,
+      "blind_report_disk_top1": "19/22 (86.36%)",
+      "blind_report_disk_top3": "22/22 (100.0%)"
+    },
+    "phase0_deepseek_poc": {
+      "provider": "deepseek",
+      "model": "deepseek-flash (DeepSeek-V4.1-Flash)",
+      "reasoning_effort": "low",
+      "tasks_tested": 26,
+      "refusals": 0,
+      "valid_json_rate": "26/26 (100.0%)",
+      "blind_top1": "22/22 (100.0%)",
+      "fixed_misses": [
+        "TW-0018",
+        "TW-0199",
+        "TW-0221"
+      ],
+      "median_latency_s": 10.4,
+      "avg_tokens_per_task": 4353.8,
+      "guardrail_finding": "TW-0065无正脸仅凭可复用壁画被判EXACT_MATCH(0.90)，确立Phase1必须强制加入No-Face-No-Auto-Accept硬护栏"
+    },
+    "production_rollout_20261111": {
+      "run_id": "twitter-prod-vlm-20261111",
+      "results_ref": "runs/twitter-match-current/results.json",
+      "blind_report_ref": "data/blind_test_ground_truth_report.json",
+      "blind_top1": "22/22 (100.00%)",
+      "blind_top3": "22/22 (100.00%)",
+      "vlm_auto_precision": "19/19 (100.00%)",
+      "total": 272,
+      "auto_accept": 89,
+      "needs_review": 179,
+      "abstain": 0,
+      "blocked_no_frames": 4,
+      "blocked_no_candidates": 0,
+      "vlm_evaluated": 240,
+      "vlm_verdicts": {
+        "EXACT_MATCH": 124,
+        "NONE_MATCH": 80,
+        "UNCERTAIN": 36
+      },
+      "vlm_errors": 0,
+      "promoted_from_review": 46,
+      "demoted_from_legacy_auto": 41,
+      "compilation_tasks": 18,
+      "compilation_segments": 78,
+      "compilation_auto_segments": 20,
+      "workbench_total_segments": 85,
+      "workbench_auto_segments": 27,
+      "tw0007_segments_normalized_array": true,
+      "workbench_node_tests_passed": "25/25",
+      "user_locked_intact": "25/25",
+      "siglip_coarse_prefilter_enabled": true
+    },
+    "updated_at_utc": "2026-11-13T00:33:00Z",
+    "v4_local_rollout_20261113": {
+      "status": "complete",
+      "plan_ref": "docs/plans/v4-local-multimodal-pipeline-upgrade.md",
+      "results_ref": "runs/twitter-match-current/results.json",
+      "segments_summary_ref": "runs/twitter-prod-v4-20261111-segments/summary.json",
+      "model": "qwen3.5-9b-uncensored (local llama-server)",
+      "total": 275,
+      "auto_accept": 95,
+      "needs_review": 173,
+      "blocked_no_frames": 7,
+      "abstain": 0,
+      "blocked_no_candidates": 0,
+      "vlm_evaluated": 240,
+      "vlm_verdicts": {
+        "EXACT_MATCH": 108,
+        "UNCERTAIN": 113,
+        "NONE_MATCH": 19
+      },
+      "vlm_raw_verdicts": {
+        "EXACT_MATCH": 218,
+        "NONE_MATCH": 22
+      },
+      "vlm_errors": 0,
+      "compilations": 14,
+      "workbench_total_segments": 57,
+      "workbench_auto_segments": 32,
+      "user_locked_intact": "25/25",
+      "wrong_labels_avoided": "26/26 (labels) + 78/78 (search-feedback)",
+      "pytest_tests": "109 passed, 1 skipped, 22 subtests passed",
+      "node_tests": "453 passed, 0 failed (test-concurrency=1)",
+      "cloud_writes": 0
+    },
+    "next_action": "V4 本地无审查多模态全链路 Phase 1–4 已全部收官：在工作台复核 needs_review 队列（173 项，含 25 项已锁基准、14 项合集 57 段与 17 项片库盲区）后按主控流程串行审批归档；严格维持 0 云盘未审批写入",
+    "cloud_writes": 0
+  },
+  "catalog_explorer_followups": {
+    "status": "in_progress",
+    "plan_ref": "docs/plans/catalog-explorer-cloud-followups.md",
+    "current_phase": "F4",
+    "next_phase": "F4_incremental",
+    "phase_status": "F1_F2_F3_complete_F4_link_check_complete_incremental_pending",
+    "note": "P0：云盘索引实时刷新；P1：低清完整片批量升级；P2：_trash 与多人片索引收口；P3：Mike 全量补全第 5 步。不包含 My Twitter。",
+    "updated_at_utc": "2026-11-16T19:49:12.953Z",
+    "F1": {
+      "status": "complete",
+      "script": "scripts/refresh-cloud-links.mjs",
+      "run_ref": "runs/cloud-index-refresh-20261116T190238/summary.json",
+      "live_csv": "reports/drive-index-live.csv",
+      "snapshot_at": "2026-11-16T19:46:08.676Z",
+      "scenes_matched": 1099,
+      "tiers": {
+        "complete": 478,
+        "clip": 79,
+        "likely": 542
+      },
+      "cloud_videos": 4874,
+      "actress_objects": 22425,
+      "actress_folders": 698,
+      "initial_actress_objects": 22426
+    },
+    "F2": {
+      "status": "complete",
+      "script": "scripts/cloud-upgrade.mjs",
+      "plan_ref": "runs/cloud-upgrade-20261116T191303/plan.json",
+      "plan_md": "runs/cloud-upgrade-20261116T191303/plan.md",
+      "targets": 38,
+      "upgrade_candidates": 5,
+      "no_higher": 33,
+      "skipped": 6,
+      "max_height": 720,
+      "trial_scene_id": "dirtyauditions:6813475535a0461e",
+      "trial_command": "node scripts/cloud-upgrade.mjs apply --plan runs/cloud-upgrade-20261116T191303/plan.json --yes --limit 1",
+      "trial_new_file_id": "VP6_qH1TLvfItCYr0grGQzMWo2",
+      "trial_new_name": "Dirty Auditions-Violet's Verifiably Good Pussy-Violet Myers-1080p.mp4",
+      "trial_new_height": 1080,
+      "trial_new_size": 4881383499,
+      "trial_old_file_id": "VOaGAhm3Lm8rwsqd8DzsSwMHo2",
+      "trial_old_moved": true,
+      "apply_state": "runs/cloud-upgrade-20261116T191303/apply-state.json",
+      "apply_summary": "runs/cloud-upgrade-20261116T191303/apply-summary.json",
+      "ready": 5,
+      "failed": 0,
+      "old_moved": 5,
+      "old_move_failed": 0,
+      "new_files": [
+        "片库补全/Dirty Auditions-Violet's Verifiably Good Pussy-Violet Myers-1080p.mp4",
+        "片库补全/AllAnal-Ashley & Erin’s Gorgeous Gapes-Ashley Lane&Erin Everheart-2021.11.06-1080p.mp4",
+        "片库补全/AllAnal-Zoe & Erin’s Anal Bang-Erin Everheart&Zoe Sparx-2021.05.26-1080p.mp4",
+        "片库补全/Bang Bros-Jynx Maze does ATM baby!-Jynx Maze-2012.06.18-1080p.mp4",
+        "片库补全/PervCity-Karla Kush Is An Anal Squirt Fountain-Karla Kush&Tommy Pistol-2019.09.26-1080p.mp4"
+      ],
+      "snapshot_at": "2026-11-16T19:46:08.676Z",
+      "index_verified": true,
+      "old_version_dir": "_trash/片库补全/旧版本",
+      "final_test": "523 passed / 0 failed (excluding real-edge-e2e)",
+      "test_log": "runs/catalog-explorer-upgrade-20261117/tests-final-2.txt",
+      "fast_refresh_command": "node scripts/refresh-cloud-links.mjs --reuse-actress runs/cloud-index-refresh-20261116T193336 --exclude-ids <ids>",
+      "tests": "523 passed / 0 failed (excluding real-edge-e2e)"
+    },
+    "F3": {
+      "status": "complete",
+      "script": "scripts/cloud-cleanup.mjs",
+      "plan_ref": "runs/cloud-cleanup-20261116T193036/plan.json",
+      "plan_md": "runs/cloud-cleanup-20261116T193036/plan.md",
+      "duplicate_files": 3,
+      "image_only_folders": 1,
+      "image_only_files": 81,
+      "image_only_bytes": 55128222,
+      "pending_bytes": 191690913,
+      "review_files": 4,
+      "index_actions": {
+        "move": 2,
+        "rename": 1
+      },
+      "image_only_subfolders": 25,
+      "duplicate_bytes": 7286701951,
+      "delete_bytes_total": 7533521086,
+      "dry_run": "passed_8_actions_0_writes",
+      "apply_summary": "runs/cloud-cleanup-20261116T193036/apply-summary.json",
+      "deleted": 4,
+      "skipped_already_gone": 1,
+      "moved_index": 2,
+      "renamed_index": 1,
+      "mypack_remaining_review": 4,
+      "exclude_ids": [
+        "VP0wA7T3XcJuT37vTWk1wQIWo2",
+        "VOpxN1i5Vag__WUfHZI-E3dqo2",
+        "VOcvJUGDYTDl3i2cxnXwvhIAo2"
+      ],
+      "cleanup_complete": true,
+      "index_verified": true,
+      "index_only": "Actress/_index/co-star-links.json",
+      "pending_empty": true,
+      "old_index_versions": [
+        "co-star-links-20261117.json",
+        "co-star-links.json"
+      ],
+      "old_index_location": "_trash/Actress-index",
+      "deleted_bytes": 6633193364,
+      "planned_delete_bytes": 7533521086
+    },
+    "F4": {
+      "status": "link_check_complete_incremental_pending",
+      "script": "scripts/check-official-links.mjs",
+      "coverage": 5245,
+      "checked": 5245,
+      "ok": 5244,
+      "bad": 1,
+      "by_status": {
+        "ok": 5244,
+        "missing_404": 1
+      },
+      "bad_scene": "pervcity:dab1d33701f5702f",
+      "bad_url": "https://pervcity.com/undefined",
+      "elapsed_s": 525,
+      "output": "data/catalog-explorer/link-check.json",
+      "log": "runs/official-link-check-20261117.log",
+      "incremental_pending": true,
+      "coverage_achieved": true
+    }
+  },
+  "magnet_search_recall": {
+    "status": "complete",
+    "plan_ref": "docs/plans/magnet-search-recall-upgrade.md",
+    "audit_ref": "runs/magnet-search-audit-20261116T203206/audit.json",
+    "audit_md": "runs/magnet-search-audit-20261116T203206/audit.md",
+    "audit_summary": {
+      "samples": 34,
+      "hit": 26,
+      "miss": 8,
+      "collection_targets": 1
+    },
+    "tests": "532 passed / 0 failed (serial, excluding real-edge-e2e)",
+    "test_log": "runs/magnet-search-recall-full-tests-final3.txt",
+    "final_health": {
+      "ok": true,
+      "cloud_links_snapshot_at": "2026-11-16T19:46:08.676Z",
+      "scenes_matched": 1099
+    },
+    "known_limits": [
+      "PervCity recent 2026 samples have no public source in cilidog/bitsearch/bt4g",
+      "AnalOnly/DirtyAuditions/JulesJordan individual samples remain source-missing",
+      "Straight Up Anal 3 collection downloaded to _合集测试 and target verified; not linked because the four scenes already have 1080p individual files",
+      "PikPak multi-file task can remain at 99% Saving after files are complete; server fallback finalizes when target size matches",
+      "99% Saving fallback is implemented and collection target resolution is unit-tested, but the real collection test was added directly via the official CLI; the server /api/cloud/add collection task path still needs one real end-to-end run",
+      "2026-11-17 recheck pervcity:a01f58a2e5f39a55 (Dakota Skye Gets An Anal Probe From Mike Adriano, 2022-12-05): all planned queries returned 0 raw results on cilidog/bitsearch/bt4g; broad probes and the 99 GB PervCity pack (236 files) do not contain the scene, confirming source absence rather than a quality-gate rejection",
+      "Catalog explorer now distinguishes '0 raw results' from 'raw results rejected by the quality gate' in the cloud source panel"
+    ],
+    "updated_at_utc": "2026-11-16T21:22:59.431Z",
+    "collection_test": {
+      "status": "download_complete_target_verified",
+      "task_id": "VP6a9kTPsV8nHIdKmWWyhu-uo2",
+      "folder": "片库补全/_合集测试/Straight Up Anal 3 [Evil Angel] Split Scenes/Straight Up Anal 3 (540p)",
+      "target_file": "50981_02_hd.mp4",
+      "target_file_id": "VP6a9kVFsV8nHIdKmWWyhu08o2",
+      "target_size": 923073971,
+      "target_height": 544,
+      "scene_linked": false,
+      "note": "PikPak task stayed at 99% Saving after files were complete; server fallback added."
+    }
+  },
+  "v5_architecture_optimization": {
+    "plan_ref": "docs/plans/system-architecture-v5-optimization-plan.md",
+    "tracking_ref": "docs/plans/system-architecture-v5-tracking.md",
+    "status": "complete",
+    "completed_phases": ["Phase 1", "Phase 2", "Phase 3", "Phase 4"],
+    "components": {
+      "drive_state_db": "data/drive-state.sqlite",
+      "explorer_port": 8791,
+      "workbench_port": 8790,
+      "drive_manager_port": 8792,
+      "cloud_autopilot": "scripts/cloud-autopilot.mjs",
+      "incremental_visual_index": "scripts/update_visual_index_incremental.py",
+      "provenance_classifier": "scripts/lib/provenance_classifier.py"
+    },
+    "updated_at_utc": "2026-11-28T14:25:00.000Z"
+  }
+}

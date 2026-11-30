@@ -1,0 +1,10 @@
+# 默认检索只显示活跃工作流；历史检索需显式指定分区并加 --no-ignore。
+archive/
+reports/
+runs/
+research/
+state/tasks/
+state/transactions/
+state/events/
+state/image-search/
+.venv-image-search/

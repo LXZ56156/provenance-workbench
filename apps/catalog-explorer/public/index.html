@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mike 片库检索</title>
+<link rel="stylesheet" href="/shared/ui-kit.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar v7-topbar">
+  <a class="brand v7-brand" href="/" id="brand">
+    <span class="brand-mark v7-brand-mark">M</span>
+    <span>Mike 片库检索</span>
+  </a>
+  <div class="search-wrap" id="searchWrap">
+    <span class="search-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+    <input id="q" type="search" autocomplete="off" spellcheck="false"
+      placeholder="搜索片名、演员、厂牌、简介… ( / )">
+    <button id="clear" class="icon-btn" title="清空 (Esc)" hidden>×</button>
+    <button id="syntaxHelpBtn" type="button" class="syntax-btn" title="搜索语法速查">语法</button>
+    <div id="syntaxPopover" class="syntax-popover" hidden>
+      <div class="syntax-pop-head"><span>检索语法</span><button type="button" class="history-clear-btn" id="syntaxClose">×</button></div>
+      <div class="syntax-chips">
+        <button type="button" class="syntax-chip" data-syntax='actor:""'><code>actor:</code> 演员</button>
+        <button type="button" class="syntax-chip" data-syntax='studio:""'><code>studio:</code> 厂牌</button>
+        <button type="button" class="syntax-chip" data-syntax='title:""'><code>title:</code> 标题</button>
+        <button type="button" class="syntax-chip" data-syntax='desc:""'><code>desc:</code> 简介</button>
+        <button type="button" class="syntax-chip" data-syntax='""'><code>"短语"</code> 精确</button>
+        <button type="button" class="syntax-chip" data-syntax='-'><code>-词</code> 排除</button>
+      </div>
+    </div>
+    <div id="searchHistory" class="search-history" hidden>
+      <div class="search-history-head">
+        <span>搜索历史</span>
+        <button type="button" class="history-clear-btn" id="historyClearAll">清空</button>
+      </div>
+      <div id="searchHistoryList" class="search-history-list"></div>
+    </div>
+  </div>
+  <div class="v7-svc-links">
+    <nav class="v8-switcher" aria-label="三端工作区">
+      <a class="v7-svc-pill" data-svc-port="8790" href="http://127.0.0.1:8790/" target="_blank" rel="noopener"><span class="v7-dot" id="dot8790"></span>工作台</a>
+      <span class="v7-svc-pill active"><span class="v7-dot up" id="dot8791"></span>片库检索</span>
+      <a class="v7-svc-pill" data-svc-port="8792" href="http://127.0.0.1:8792/" target="_blank" rel="noopener"><span class="v7-dot" id="dot8792"></span>网盘管家</a>
+    </nav>
+    <button id="launchAllServicesBtn" type="button" class="v8-launch-pill all-online" title="探活并拉起未启动服务"><span class="v8-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/></svg></span><span class="v8-launch-label">唤醒</span></button>
+    <button type="button" class="v8-cmdk-trigger" data-v8-cmdk-open title="跨端快速切换与搜索 (Ctrl+K)"><span class="v8-cmdk-label">快搜</span><kbd>Ctrl K</kbd></button>
+    <button id="theme" class="v7-theme-btn" title="切换明暗主题">◐</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="sidebar">
+    <section class="filter-block">
+      <div class="filter-title"><span>云盘持有</span></div>
+      <select id="cloudState" class="select" aria-label="云盘持有状态">
+        <option value="">全部状态</option>
+        <option value="missing">云盘缺失（待补源）</option>
+        <option value="complete">已有完整正片</option>
+        <option value="clip_only">仅有片段</option>
+        <option value="upgrade_needed">需洗版（≤720p / 片段）</option>
+      </select>
+    </section>
+    <section class="filter-block">
+      <div class="filter-title"><span>厂牌</span><span class="filter-count" id="studioCount"></span></div>
+      <div id="studioList" class="chip-list"></div>
+    </section>
+    <section class="filter-block">
+      <div class="filter-title"><span>演员</span><span class="filter-count" id="actorCount"></span></div>
+      <input id="actorSearch" class="mini-input" placeholder="筛选演员…" autocomplete="off">
+      <div id="actorList" class="chip-list"></div>
+    </section>
+    <section class="filter-block">
+      <div class="filter-title"><span>排序与证据</span></div>
+      <select id="sort" class="select" aria-label="排序">
+        <option value="">默认相关度 / 最新</option>
+        <option value="date">发布日期（新 → 旧）</option>
+        <option value="title">标题 A → Z</option>
+        <option value="previews">高清剧照最多</option>
+      </select>
+      <select id="evidence" class="select" style="margin-top:7px" aria-label="Mike 证据">
+        <option value="">全部 Mike 证据</option>
+        <option value="explicit">明确出演 (cast)</option>
+        <option value="dedicated">专属厂牌</option>
+        <option value="series">专属系列</option>
+        <option value="text">文本命中</option>
+      </select>
+      <div class="check-row">
+        <label class="check"><input type="checkbox" id="hasDesc"> 有简介</label>
+        <label class="check"><input type="checkbox" id="minPreviews"> ≥4 剧照</label>
+      </div>
+    </section>
+    <div class="sidebar-foot">
+      <div id="sidebarScopeNote" class="tabular-nums">官方实时目录</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="main-toolbar">
+      <nav class="view-tabs" aria-label="片库视图">
+        <button class="nav-link active" data-view="search">目录画廊</button>
+        <button class="nav-link" data-view="watch">追新订阅</button>
+        <button class="nav-link" data-view="quality">数据质量</button>
+      </nav>
+      <div class="toolbar-right">
+        <div class="scope-switch" role="group" aria-label="检索范围">
+          <button data-scope="mike" class="active">Mike 生态圈</button>
+          <button data-scope="all">全部目录</button>
+        </div>
+        <div class="sync-wrap" style="position:relative;">
+          <button id="syncStatusPill" type="button" class="sync-pill" title="点击查看最近同步详情">同步就绪</button>
+          <button id="syncBtn" type="button" class="btn mini-btn" title="增量拉取全厂牌最新影片并热更新"><span class="v8-ico"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></span>同步最新</button>
+          <div id="syncPopover" class="sync-popover" hidden></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="main-head">
+      <div>
+        <h1 id="pageTitle">Mike 生态圈</h1>
+        <div class="subtitle" id="pageSubtitle">加载中…</div>
+      </div>
+      <div class="head-actions">
+        <button class="ghost-btn" id="backToSearch" hidden>← 返回画廊</button>
+        <span class="result-count tabular-nums" id="resultCount"></span>
+      </div>
+    </div>
+    <div id="activeFilters" class="active-filters" hidden></div>
+    <div id="status" class="status" hidden></div>
+    <div id="results" class="grid" aria-live="polite"></div>
+    <div id="pager" class="pager"></div>
+  </main>
+</div>
+
+<div id="modal" class="modal" hidden>
+  <div class="modal-backdrop" data-close></div>
+  <article class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <button class="modal-close icon-btn" data-close title="关闭 (Esc)">×</button>
+    <div id="modalBody"></div>
+  </article>
+</div>
+
+<div id="galleryLightbox" class="v7-lb" hidden>
+  <div class="v7-lb-bar">
+    <b id="v7LbCaption">高清剧照</b>
+    <span class="spacer"></span>
+    <button type="button" id="v7LbPrev" title="上一张 ←">◀</button>
+    <button type="button" id="v7LbNext" title="下一张 →">▶</button>
+    <button type="button" id="v7LbZoomOut">−</button>
+    <span id="v7LbZoomLabel">100%</span>
+    <button type="button" id="v7LbZoomIn">+</button>
+    <button type="button" id="v7LbFit">适应 0</button>
+    <button type="button" id="v7LbClose">关闭 Esc</button>
+  </div>
+  <div class="v7-lb-panel" id="v7LbPanel"><img id="v7LbImg" src="" alt=""></div>
+  <div class="v7-lb-strip" id="v7LbStrip"></div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/shared/ui-kit.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

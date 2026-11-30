@@ -1,0 +1,8 @@
+{
+  "potplayer_exe": "D:\\Soft\\PotPlayer\\PotPlayerMini64.exe",
+  "cloud_add_folder_name": "片库补全",
+  "magnet": {
+    "primary": "cilidog",
+    "fallbacks": ["bitsearch", "knaben", "apibay", "torrents-csv", "bt4g"]
+  }
+}

@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PikPak 网盘管家</title>
+<link rel="stylesheet" href="/shared/ui-kit.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar v7-topbar">
+  <div class="brand v7-brand">
+    <span class="brand-mark v7-brand-mark">P</span>
+    <span>PikPak 网盘管家</span>
+  </div>
+  <nav class="tabs v7-nav-group" role="tablist">
+    <button class="tab active" data-tab="browse"><span class="v8-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>目录浏览</button>
+    <button class="tab" data-tab="dedup"><span class="v8-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 4.5-9 4.5-9-4.5Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg></span>去重中心</button>
+    <button class="tab" data-tab="organize"><span class="v8-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2H5a2 2 0 0 0-2 2v7l9 9 9-9-9-9Z"/><circle cx="7.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"/></svg></span>命名归档</button>
+    <button class="tab" data-tab="trash"><span class="v8-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14"/></svg></span>回收站</button>
+  </nav>
+  <div class="v7-svc-links">
+    <nav class="v8-switcher" aria-label="三端工作区">
+      <a class="v7-svc-pill" data-svc-port="8790" href="http://127.0.0.1:8790/" target="_blank" rel="noopener"><span class="v7-dot" id="dot8790"></span>工作台</a>
+      <a class="v7-svc-pill" data-svc-port="8791" href="http://127.0.0.1:8791/" target="_blank" rel="noopener"><span class="v7-dot" id="dot8791"></span>片库检索</a>
+      <span class="v7-svc-pill active"><span class="v7-dot up" id="dot8792"></span>网盘管家</span>
+    </nav>
+    <button id="launchAllServicesBtn" type="button" class="v8-launch-pill all-online" title="探活并拉起未启动服务"><span class="v8-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/></svg></span><span class="v8-launch-label">唤醒</span></button>
+    <button type="button" class="v8-cmdk-trigger" data-v8-cmdk-open title="跨端快速切换与搜索 (Ctrl+K)"><span class="v8-cmdk-label">快搜</span><kbd>Ctrl K</kbd></button>
+    <button id="themeBtn" class="v7-theme-btn" title="切换明暗主题">◐</button>
+  </div>
+</header>
+
+<main class="container">
+  <div class="dm-overview-bar">
+    <span id="overviewPill" class="dm-kpi tabular-nums">加载中…</span>
+    <span id="snapshotPill" class="pill" title="本地云盘快照更新时间">快照：-</span>
+  </div>
+
+  <section id="panel-browse" class="panel active">
+    <div class="toolbar">
+      <div class="toolbar-top">
+        <div class="root-chips" id="rootChips"></div>
+      </div>
+      <div class="breadcrumbs" id="browseBreadcrumbs"></div>
+      <div class="toolbar-split">
+        <div class="filters">
+          <input id="browseSearch" type="search" placeholder="搜索文件名 / 路径 / SHA-1… ( / )" style="min-width:240px">
+          <input id="browseExt" type="text" placeholder="后缀 (mp4)" style="width:94px">
+          <input id="browseMinMb" type="number" min="0" placeholder="最小 MB" style="width:94px">
+          <label class="chk-label"><input id="browseOnlyDup" type="checkbox"> 仅重复</label>
+          <label class="chk-label"><input id="browseOnlyUnstd" type="checkbox"> 待规范</label>
+          <button id="browseRefreshBtn" class="btn">检索</button>
+        </div>
+        <div class="action-cluster">
+          <button id="syncFolderBtn" class="btn secondary">同步当前目录</button>
+        </div>
+      </div>
+      <div class="sel-bar" id="browseSelBar" hidden>
+        <span class="sel-count tabular-nums" id="browseSelCount">已选 0 项</span>
+        <div class="action-cluster">
+          <button id="sendToOrganizeBtn" class="btn">送入批量整理</button>
+          <button id="clearBrowseSelBtn" class="btn ghost small">取消选择</button>
+        </div>
+      </div>
+      <div class="stats-strip tabular-nums" id="browseStatsBar"></div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:36px"><input id="selectAllBrowse" type="checkbox" title="全选本页（支持 Shift 区间连选）"></th>
+            <th class="sortable" data-sort-field="name">文件名 / 路径 ⇅</th>
+            <th class="sortable" data-sort-field="size" style="width:105px">大小 ⇅</th>
+            <th class="sortable" data-sort-field="height" style="width:88px">画质 ⇅</th>
+            <th style="width:260px">状态与片库关联</th>
+            <th style="width:92px">操作</th>
+          </tr>
+        </thead>
+        <tbody id="browseBody"></tbody>
+      </table>
+    </div>
+    <div class="pager" id="browsePager"></div>
+  </section>
+
+  <section id="panel-dedup" class="panel" hidden>
+    <div class="toolbar">
+      <div class="toolbar-split">
+        <div class="filters">
+          <select id="dedupLevel">
+            <option value="">全部级别 (L1–L4)</option>
+            <option value="L1" selected>L1 物理完全重复 (SHA-1)</option>
+            <option value="L2">L2 同场不同分辨率</option>
+            <option value="L3">L3 已被完整片覆盖片段</option>
+            <option value="L4">L4 空目录与垃圾文件</option>
+          </select>
+          <select id="dedupStatus">
+            <option value="open" selected>待处理</option>
+            <option value="whitelisted">多人白名单豁免</option>
+            <option value="isolated">已移入隔离区</option>
+            <option value="dismissed">已忽略</option>
+            <option value="all">全部状态</option>
+          </select>
+          <select id="dedupSafety">
+            <option value="">全部安全级</option>
+            <option value="safe_auto">安全自动 (safe_auto)</option>
+            <option value="plan_only">需人工复核</option>
+          </select>
+          <select id="dedupSubtype">
+            <option value="">全部子类型</option>
+          </select>
+          <input id="dedupSearch" type="search" placeholder="过滤文件名 / 路径…" style="min-width:180px">
+        </div>
+        <div class="action-cluster">
+          <button id="runAuditBtn" class="btn secondary">重新分析</button>
+          <button id="isolateSafeAutoBtn" class="btn">一键隔离 safe_auto</button>
+        </div>
+      </div>
+      <div class="toolbar-split" style="padding-top:6px;border-top:1px solid var(--line-soft)">
+        <div class="filters">
+          <label class="chk-label"><input id="selectAllDedup" type="checkbox"> 全选本页</label>
+          <span id="dedupSummaryText" class="muted tabular-nums"></span>
+        </div>
+        <div class="action-cluster">
+          <button id="isolateSelectedBtn" class="btn small danger-soft" disabled>隔离所选组</button>
+        </div>
+      </div>
+    </div>
+    <div id="dedupList" class="dedup-list"></div>
+    <div class="pager" id="dedupPager"></div>
+  </section>
+
+  <section id="panel-organize" class="panel" hidden>
+    <div class="toolbar">
+      <div class="toolbar-split">
+        <div class="filters">
+          <input id="orgPrefix" type="text" value="My Pack" placeholder="目录前缀" style="width:160px">
+          <button class="chip org-preset" data-prefix="My Pack">My Pack</button>
+          <button class="chip org-preset" data-prefix="My Twitter">My Twitter</button>
+          <button class="chip org-preset" data-prefix="Pack From Shared">Pack From Shared</button>
+          <label class="chk-label"><input id="orgOnlyVideo" type="checkbox" checked> 仅视频</label>
+          <label class="chk-label"><input id="orgOnlyParseOk" type="checkbox"> 仅已解析</label>
+          <button id="orgPreviewBtn" class="btn secondary">生成建议</button>
+        </div>
+        <div class="action-cluster">
+          <button id="orgExecBtn" class="btn">串行重命名并归档</button>
+        </div>
+      </div>
+      <div class="toolbar-split" style="padding-top:6px;border-top:1px solid var(--line-soft)">
+        <div class="filters">
+          <input id="orgBulkDir" type="text" placeholder="批量改写已勾选项的目标目录，如 Actress/Abella Danger" style="min-width:360px">
+          <button id="orgApplyBulkDirBtn" class="btn secondary small">批量套用目录</button>
+        </div>
+        <span id="orgSummaryText" class="muted tabular-nums"></span>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:36px"><input id="selectAllOrg" type="checkbox" title="全选当前显示项"></th>
+            <th style="width:32%">原路径 / 原文件名</th>
+            <th style="width:42%">建议规范文件名 (可编辑)</th>
+            <th style="width:22%">目标目录</th>
+          </tr>
+        </thead>
+        <tbody id="orgBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="panel-trash" class="panel" hidden>
+    <div class="toolbar">
+      <div class="toolbar-split">
+        <div class="filters">
+          <button id="refreshTrashBtn" class="btn secondary">刷新回收站</button>
+          <button id="runAutopilotBtn" class="btn secondary">离线体检</button>
+          <span id="trashSummaryText" class="muted tabular-nums"></span>
+        </div>
+        <div class="action-cluster">
+          <button id="restoreTrashBtn" class="btn secondary" disabled>还原所选</button>
+          <button id="purgeTrashBtn" class="btn danger" disabled>永久删除所选</button>
+        </div>
+      </div>
+    </div>
+    <div class="split-grid">
+      <div class="table-wrap">
+        <div class="table-head-bar"><h3>隔离区 (_trash/)</h3></div>
+        <table>
+          <thead><tr><th style="width:36px"><input id="selectAllTrash" type="checkbox"></th><th>文件</th><th style="width:92px">大小</th><th style="width:96px">SHA-1</th></tr></thead>
+          <tbody id="trashBody"></tbody>
+        </table>
+      </div>
+      <div class="table-wrap">
+        <div class="table-head-bar"><h3>写操作审计日志</h3></div>
+        <table>
+          <thead><tr><th style="width:144px">时间</th><th>动作</th><th>文件 ID</th><th style="width:64px">回读</th></tr></thead>
+          <tbody id="opsLogBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="toast" class="toast" hidden></div>
+<script src="/shared/ui-kit.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

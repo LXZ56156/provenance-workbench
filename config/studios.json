@@ -1,0 +1,259 @@
+{
+  "schema_version": 1,
+  "updated_at_utc": "2026-10-24T21:40:00.000Z",
+  "notes": [
+    "Only public static catalog and preview sources are registered.",
+    "PervCity preview URLs observed on 2026-10-25 are signed and already expired (HTTP 410); re-crawl before enabling previews."
+  ],
+  "legacy_studios": [
+    {
+      "id": "newsensations",
+      "name": "New Sensations",
+      "source_url": "https://www.newsensations.com/",
+      "status": "not_crawled",
+      "resume_condition": "Public catalog URL and pagination verified; add to studios with enabled=true"
+    },
+    {
+      "id": "digitalsin",
+      "name": "Digital Sin",
+      "source_url": "https://www.digitalsin.com/",
+      "status": "not_crawled",
+      "resume_condition": "Public catalog URL and pagination verified; add to studios with enabled=true"
+    },
+    {
+      "id": "hustlervideo",
+      "name": "Hustler Video",
+      "source_url": "https://www.hustlervideo.com/",
+      "status": "not_crawled",
+      "resume_condition": "Public catalog URL and pagination verified; add to studios with enabled=true"
+    },
+    {
+      "id": "redlightdistrict",
+      "name": "Red Light District",
+      "source_url": "https://www.redlightdistrict.com/",
+      "status": "not_crawled",
+      "resume_condition": "Public catalog URL and pagination verified; add to studios with enabled=true"
+    },
+    {
+      "id": "platinumxpictures",
+      "name": "Platinum X Pictures",
+      "source_url": "https://www.platinumxpictures.com/",
+      "status": "not_crawled",
+      "resume_condition": "Public catalog URL and pagination verified; add to studios with enabled=true"
+    },
+    {
+      "id": "adamandeve",
+      "name": "Adam & Eve",
+      "source_url": "https://www.adamandeve.com/",
+      "status": "not_crawled",
+      "resume_condition": "Public catalog URL and pagination verified; add to studios with enabled=true"
+    },
+    {
+      "id": "realitykings",
+      "name": "Reality Kings",
+      "source_url": "https://www.realitykings.com/",
+      "status": "not_crawled",
+      "resume_condition": "Public catalog URL and pagination verified; add to studios with enabled=true"
+    }
+  ],
+  "studios": [
+    {
+      "id": "trueanal",
+      "name": "TrueAnal",
+      "priority": 1,
+      "enabled": true,
+      "catalog_path": "research/catalogs/trueanal.json",
+      "source_url": "https://tour.trueanal.com/scenes",
+      "source_kind": "tour_scenes",
+      "expected_scene_count": 388,
+      "catalog_crawled_at_utc": "2026-10-22T14:37:10.947Z",
+      "preview": {
+        "enabled": true,
+        "field": "preview_images",
+        "selection": "first",
+        "url_mode": "absolute",
+        "gallery": "scene page preview_images list"
+      }
+    },
+    {
+      "id": "allanal",
+      "name": "AllAnal",
+      "priority": 2,
+      "enabled": true,
+      "catalog_path": "research/catalogs/allanal.json",
+      "source_url": "https://tour.allanal.com/scenes",
+      "source_kind": "tour_scenes",
+      "expected_scene_count": 224,
+      "catalog_crawled_at_utc": "2026-10-22T14:41:46.265Z",
+      "preview": {
+        "enabled": true,
+        "field": "preview_images",
+        "selection": "first",
+        "url_mode": "absolute",
+        "gallery": "scene page preview_images list"
+      }
+    },
+    {
+      "id": "analonly",
+      "name": "AnalOnly",
+      "priority": 3,
+      "enabled": true,
+      "catalog_path": "research/catalogs/analonly.json",
+      "source_url": "https://tour.analonly.com/scenes",
+      "source_kind": "tour_scenes",
+      "expected_scene_count": 215,
+      "catalog_crawled_at_utc": "2026-10-22T14:35:58.361Z",
+      "preview": {
+        "enabled": true,
+        "field": "preview_images",
+        "selection": "first",
+        "url_mode": "absolute",
+        "gallery": "scene page preview_images list"
+      }
+    },
+    {
+      "id": "nympho",
+      "name": "Nympho",
+      "priority": 4,
+      "enabled": true,
+      "catalog_path": "research/catalogs/nympho.json",
+      "source_url": "https://tour.nympho.com/scenes",
+      "source_kind": "tour_scenes",
+      "expected_scene_count": 333,
+      "catalog_crawled_at_utc": "2026-10-22T14:36:15.445Z",
+      "preview": {
+        "enabled": true,
+        "field": "preview_images",
+        "selection": "first",
+        "url_mode": "absolute",
+        "gallery": "scene page preview_images list"
+      }
+    },
+    {
+      "id": "swallowed",
+      "name": "Swallowed",
+      "priority": 5,
+      "enabled": true,
+      "catalog_path": "research/catalogs/swallowed.json",
+      "source_url": "https://tour.swallowed.com/scenes",
+      "source_kind": "tour_scenes",
+      "expected_scene_count": 512,
+      "catalog_crawled_at_utc": "2026-10-22T14:36:25.743Z",
+      "preview": {
+        "enabled": true,
+        "field": "preview_images",
+        "selection": "first",
+        "url_mode": "absolute",
+        "gallery": "scene page preview_images list"
+      }
+    },
+    {
+      "id": "pervcity",
+      "name": "PervCity",
+      "priority": 6,
+      "enabled": true,
+      "catalog_path": "research/catalogs/pervcity.json",
+      "source_url": "https://pervcity.com/categories/updates_1_d.html",
+      "source_kind": "category_pages",
+      "expected_scene_count": 1588,
+      "catalog_crawled_at_utc": "2026-10-22T14:41:00.371Z",
+      "catalog_duplicates": {
+        "primary": "research/catalogs/pervcity.json",
+        "shards": [
+          "research/catalogs/pervcity-1.json",
+          "research/catalogs/pervcity-2.json",
+          "research/catalogs/pervcity-3.json",
+          "research/catalogs/pervcity-4.json"
+        ],
+        "policy": "merged pervcity.json is the single source; shards are not imported"
+      },
+      "preview": {
+        "enabled": true,
+        "field": "preview_images",
+        "selection": "first",
+        "url_mode": "absolute",
+        "signed_urls": true,
+        "last_stream_harvest_utc": "2026-11-08T10:10:53.992713+00:00"
+      }
+    },
+    {
+      "id": "evilangel",
+      "name": "Evil Angel",
+      "priority": 7,
+      "enabled": true,
+      "catalog_path": "research/catalogs/evilangel.json",
+      "source_url": "https://www.evilangel.com/en/videos",
+      "source_kind": "algolia_public_index",
+      "expected_scene_count": 20303,
+      "catalog_crawled_at_utc": "2026-10-22T14:45:32.241Z",
+      "preview": {
+        "enabled": true,
+        "field": "pictures",
+        "selection": "resized_then_1920x1080",
+        "url_mode": "relative",
+        "base_url": "https://transform.gammacdn.com/movies",
+        "cdn_validated_at_utc": "2026-10-25T05:31:00.000Z",
+        "cdn_sample_status": 200,
+        "gallery": "free scene page exposes one poster; multi-image gallery not exposed on public tour"
+      }
+    },
+    {
+      "id": "julesjordan",
+      "name": "Jules Jordan Video (Mike Adriano Dedicated)",
+      "priority": 8,
+      "enabled": true,
+      "source_url": "https://www.julesjordan.com/trial/models/MikeAdriano.html",
+      "source_kind": "model_scenes",
+      "expected_scene_count": 8,
+      "catalog_crawled_at_utc": "2026-11-09T07:00:00.000Z",
+      "preview": {
+        "enabled": true,
+        "field": "preview_images",
+        "selection": "all",
+        "url_mode": "absolute",
+        "gallery": "6 high-res preview images per scene"
+      }
+    },
+    {
+      "id": "bangbros",
+      "name": "Bang Bros",
+      "priority": 9,
+      "enabled": true,
+      "catalog_path": "research/catalogs/bangbros.json",
+      "source_url": "https://bangbros.com/videos",
+      "source_kind": "video_index_pages",
+      "expected_scene_count": 442,
+      "catalog_crawled_at_utc": "2026-11-12T21:40:20.467Z",
+      "filter": {
+        "require_model": "Mike Adriano",
+        "note": "User requirement: keep only Bangbros scenes featuring Mike Adriano"
+      },
+      "preview": {
+        "enabled": true,
+        "field": "preview_images",
+        "selection": "first",
+        "url_mode": "absolute",
+        "gallery": "public video index poster per scene"
+      }
+    },
+    {
+      "id": "dirtyauditions",
+      "name": "Dirty Auditions",
+      "priority": 10,
+      "enabled": true,
+      "catalog_path": "research/catalogs/dirtyauditions.json",
+      "source_url": "https://dirtyauditions.com/scenes",
+      "source_kind": "public_sitemap",
+      "expected_scene_count": 286,
+      "catalog_crawled_at_utc": "2026-11-15T19:43:02Z",
+      "note": "User-requested inclusion (2026-11-16); public cast fields do not label Mike Adriano. Three duplicate scenes already present on TrueAnal/AnalOnly are skipped.",
+      "preview": {
+        "enabled": true,
+        "field": "preview_images",
+        "selection": "all",
+        "url_mode": "absolute",
+        "gallery": "public scene gallery images from sitemap audit"
+      }
+    }
+  ]
+}

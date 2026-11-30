@@ -1,0 +1,55 @@
+# ============================================================
+# .gitignore — PikPak 研究项目
+# 原则：代码 / 文档 / 配置 / 启动脚本入库；
+#       模型、数据底座、研究证据、运行产物与本地凭据不入库。
+# ============================================================
+
+# ---------- 本地凭据与工具配置 ----------
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+# 本机相关的 Claude Code / Codex 设置
+.claude/settings.local.json
+.codex/
+
+# ---------- Python 环境与缓存 ----------
+.venv*/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# ---------- 模型与大体积数据 ----------
+# 模型权重（约 25 GB）
+models/
+# 片库共享数据底座：catalog.sqlite / previews / 实验数据集（约 7.7 GB）
+data/
+# SQLite 数据库与运行时文件（含根目录遗留 catalog.sqlite）
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite.bak-*
+
+# ---------- 运行产物（持续变动，可重建） ----------
+runs/
+reports/
+scratch/
+scripts/scratch/
+# 任务队列 / 事务日志（约 4 万文件）；只跟踪当前阶段声明文件
+state/*
+!state/project.json
+
+# ---------- 研究证据（默认不入库） ----------
+# 历史归档：按 ID/哈希检索，不随仓库版本化
+archive/
+# 来源发现证据与目录抓取结果（约 62 MB）
+research/
+
+# ---------- 杂项 ----------
+# 根目录疑似误生成的 WinTree 目录清单（确认后可删除）
+/1
+node_modules/
+Thumbs.db
+desktop.ini

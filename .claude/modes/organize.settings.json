@@ -1,0 +1,7 @@
+{
+  "autoCompactWindow": 1000000,
+  "env": {
+    "CLAUDE_CODE_EFFORT_LEVEL": "low",
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "1000000"
+  }
+}

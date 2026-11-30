@@ -1,0 +1,140 @@
+{
+ "schema_version": 1,
+ "updated_at_utc": "2026-10-27T00:00:00Z",
+ "notes": [
+  "Official public domains only. A search-result URL is a lead, not a confirmed scene.",
+  "Catalog studio domains are also loaded from config/studios.json at runtime."
+ ],
+ "platforms": [
+  {
+   "id": "bangbros",
+   "name": "BangBros",
+   "domains": [
+    "bangbros.com",
+    "bangbrosnetwork.com"
+   ],
+   "priority": 10
+  },
+  {
+   "id": "realitykings",
+   "name": "Reality Kings",
+   "domains": [
+    "realitykings.com"
+   ],
+   "priority": 9
+  },
+  {
+   "id": "onlyfans",
+   "name": "OnlyFans",
+   "domains": [
+    "onlyfans.com"
+   ],
+   "priority": 9
+  },
+  {
+   "id": "realmikeadriano",
+   "name": "RealMikeAdriano",
+   "domains": [
+    "realmikeadriano.com"
+   ],
+   "priority": 8
+  },
+  {
+   "id": "manyvids",
+   "name": "ManyVids",
+   "domains": [
+    "manyvids.com"
+   ],
+   "priority": 8
+  },
+  {
+   "id": "fansly",
+   "name": "Fansly",
+   "domains": [
+    "fansly.com"
+   ],
+   "priority": 7
+  },
+  {
+   "id": "loyalfans",
+   "name": "LoyalFans",
+   "domains": [
+    "loyalfans.com"
+   ],
+   "priority": 7
+  },
+  {
+   "id": "julesjordan",
+   "name": "Jules Jordan",
+   "domains": [
+    "julesjordan.com"
+   ],
+   "priority": 8
+  },
+  {
+   "id": "newsensations",
+   "name": "New Sensations",
+   "domains": [
+    "newsensations.com"
+   ],
+   "priority": 7
+  },
+  {
+   "id": "digitalsin",
+   "name": "Digital Sin",
+   "domains": [
+    "digitalsin.com"
+   ],
+   "priority": 7
+  },
+  {
+   "id": "hustlervideo",
+   "name": "Hustler Video",
+   "domains": [
+    "hustlervideo.com"
+   ],
+   "priority": 6
+  },
+  {
+   "id": "redlightdistrict",
+   "name": "Red Light District",
+   "domains": [
+    "redlightdistrict.com"
+   ],
+   "priority": 6
+  },
+  {
+   "id": "platinumxpictures",
+   "name": "Platinum X Pictures",
+   "domains": [
+    "platinumxpictures.com"
+   ],
+   "priority": 5
+  },
+  {
+   "id": "adamandeve",
+   "name": "Adam & Eve",
+   "domains": [
+    "adamandeve.com"
+   ],
+   "priority": 5
+  },
+  {
+   "id": "dirtyauditions",
+   "name": "Dirty Auditions",
+   "domains": [
+    "dirtyauditions.com"
+   ],
+   "priority": 7
+  },
+  {
+   "id": "x",
+   "name": "X",
+   "domains": [
+    "x.com",
+    "twitter.com"
+   ],
+   "priority": 4
+  }
+ ]
+}

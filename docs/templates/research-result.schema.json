@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pikpak.local/schemas/research-result.schema.json",
+  "title": "Research worker result",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "task_id",
+    "packet_id",
+    "run_id",
+    "worker_id",
+    "started_at_utc",
+    "completed_at_utc",
+    "old_next_route",
+    "attempts",
+    "candidate_results",
+    "overall_verdict",
+    "next_routes",
+    "evidence_refs",
+    "summary"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "task_id": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$" },
+    "packet_id": { "type": "string", "minLength": 1 },
+    "run_id": { "type": "string", "minLength": 1 },
+    "worker_id": { "type": "string", "minLength": 1 },
+    "started_at_utc": { "type": "string", "format": "date-time" },
+    "completed_at_utc": { "type": "string", "format": "date-time" },
+    "old_next_route": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["route_id", "provider", "query"],
+          "properties": {
+            "route_id": { "type": "string", "minLength": 1 },
+            "provider": { "type": "string", "minLength": 1 },
+            "query": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": true
+        }
+      ]
+    },
+    "attempts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["attempt_id", "route_id", "provider", "query", "observed_at", "result_state"],
+        "properties": {
+          "attempt_id": { "type": "string", "minLength": 1 },
+          "route_id": { "type": "string", "minLength": 1 },
+          "provider": { "type": "string", "minLength": 1 },
+          "query": { "type": "string", "minLength": 1 },
+          "url": { "type": ["string", "null"] },
+          "observed_at": { "type": "string", "format": "date-time" },
+          "result_state": { "enum": ["candidate", "empty", "blocked", "error", "reused"] },
+          "candidates": { "type": "array" },
+          "supports": { "type": "array" },
+          "conflicts": { "type": "array" },
+          "evidence_ref": { "type": ["string", "null"] },
+          "next_route": { "type": ["object", "null"] },
+          "error_code": { "type": ["string", "null"] },
+          "resume_condition": { "type": ["string", "null"] }
+        },
+        "additionalProperties": true
+      }
+    },
+    "candidate_results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["candidate_id", "verdict", "fields", "official_url", "supporting_evidence_refs", "conflicts"],
+        "properties": {
+          "candidate_id": { "type": "string", "minLength": 1 },
+          "verdict": { "enum": ["confirmed_text", "needs_visual", "reject", "need_new_key", "blocked"] },
+          "fields": {
+            "type": "object",
+            "required": [
+              "title_match",
+              "movie_match",
+              "performer_match",
+              "release_date_match",
+              "runtime_match",
+              "scene_specific_credit",
+              "direct_status_bridge"
+            ],
+            "properties": {
+              "title_match": { "type": ["boolean", "null"] },
+              "movie_match": { "type": ["boolean", "null"] },
+              "performer_match": { "type": ["boolean", "null"] },
+              "release_date_match": { "type": ["boolean", "null"] },
+              "runtime_match": { "type": ["boolean", "null"] },
+              "scene_specific_credit": { "type": ["boolean", "null"] },
+              "direct_status_bridge": { "type": ["boolean", "null"] }
+            },
+            "additionalProperties": true
+          },
+          "official_url": { "type": ["string", "null"] },
+          "supporting_evidence_refs": { "type": "array", "items": { "type": "string" } },
+          "conflicts": { "type": "array" },
+          "notes": { "type": "string" },
+          "error_code": { "type": ["string", "null"] },
+          "resume_condition": { "type": ["string", "null"] }
+        },
+        "additionalProperties": true
+      }
+    },
+    "overall_verdict": {
+      "enum": ["confirmed_text", "needs_visual", "reject", "need_new_key", "blocked"]
+    },
+    "next_routes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["route_id", "provider", "query", "expected_evidence"],
+        "properties": {
+          "route_id": { "type": "string", "minLength": 1 },
+          "provider": { "type": "string", "minLength": 1 },
+          "query": { "type": "string", "minLength": 1 },
+          "expected_evidence": { "type": "string", "minLength": 1 },
+          "url": { "type": ["string", "null"] }
+        },
+        "additionalProperties": true
+      }
+    },
+    "evidence_refs": { "type": "array", "items": { "type": "string" } },
+    "new_keys": {
+      "type": "object",
+      "properties": {
+        "performers": { "type": "array", "items": { "type": "string" } },
+        "titles": { "type": "array", "items": { "type": "string" } },
+        "series": { "type": "array", "items": { "type": "string" } },
+        "product_codes": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": false
+    },
+    "summary": { "type": "string", "minLength": 1 }
+  },
+  "additionalProperties": true
+}

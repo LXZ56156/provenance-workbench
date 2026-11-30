@@ -1,0 +1,12 @@
+# Local-only vision stack for Mike provenance review.
+# CUDA-12 ONNX runtime (with CPU fallback) is used; no cloud inference and no weight distribution.
+numpy==2.5.4
+opencv-python-headless==5.0.0.93
+onnxruntime-gpu==1.23.2
+Pillow==13.0.0
+rapidocr_onnxruntime==1.2.3
+insightface==2.1
+onnx==1.23.2
+scikit-image==0.26.0
+scipy==1.18.1
+requests==2.34.2
