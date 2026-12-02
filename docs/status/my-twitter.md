@@ -1,4 +1,4 @@
-# My Twitter 与全链路系统状态基线（2026-12-02）
+# My Twitter 与全链路系统状态基线（2026-12-03）
 
 > 本页汇总当前活跃流水线、共享数据底座与五端本地套件（`8789` 统一保活壳层 + `8790 / 8791 / 8792 / 8793`）的**最新实测基线**。  
 > 历史轮次调试详情请按任务 ID 读取 [archive/](../../archive/) 或使用 `node scripts/workflow.mjs history <ID> --limit 8`；不要将 V1–V4 的旧统计数字视为当前现状。
@@ -34,17 +34,18 @@
 | | 未分类 (`unclassified`) | **29** | 历史已锁定或待重新归因条目 |
 | | 缺失 (`blocked_no_frames`) | **4** | 无帧未能进入分类 |
 
-### 2.2 共享数据底座与核心接口实测性能（V13.1）
+### 2.2 共享数据底座与核心接口实测性能（V13.2）
 
 | 数据源 / 接口 | 实测规模 / 响应 | 说明 |
 |---|---|---|
 | `data/catalog.sqlite` | **109.75 MB**（10 厂牌 / 24,320+ 场） | 官方目录唯一事实源 |
-| `data/catalog-explorer/explorer.sqlite` | **82.54 MB**（Mike 生态圈 5,255+ 场） | 8791 原子热重载检索索引；0 变更时自动跳过重建 |
-| `data/drive-state.sqlite` | **35.78 MB**（46,563+ 对象） | 8792 网盘管家与 `cloud-autopilot` 实时写穿镜像 |
-| `state/vlm-cache/vlm_cache.sqlite` | **10.90 MB** | 8793 通过原生 Node 24 `node:sqlite` 直接查询 |
-| `8790 /api/results` | 热响应 **`58 ms`** / `304` **`9 ms`** | `mtime` 缓存 + `gzip` + `ETag`，所有 POST 自动失效 |
-| `8792 /api/browse` | 热响应 **`32 ms`** | SQLite `data_version:total_changes` 零脏读元数据缓存 |
-| `8793 /api/pending` | 热响应 **`16 ms`** | `mtime` 缓存；`/api/telemetry?since=` 支持增量拉取 |
+| `data/catalog-explorer/explorer.sqlite` | **82.54 MB**（Mike 生态圈 5,255+ 场） | 8791 原子热重载检索索引；FTS5 特殊字符转义 + `LIKE` 降级 + 共享 `gzip` |
+| `data/drive-state.sqlite` | **35.78 MB**（46,563+ 对象） | 8792 网盘管家与 `cloud-autopilot` 实时写穿镜像；`/api/dedup` 启用 `gzip` |
+| `state/vlm-cache/vlm_cache.sqlite` | **10.90 MB** | 8793 通过原生 Node 24 `node:sqlite` 直接查询（已清理 0 字节残留 `state/vlm_cache.sqlite`） |
+| `8790 /api/results` | 预热后 **`62 ms`** / `304` **`2.4 ms`** | 启动监听异步预热 + `mtime` 缓存 + `gzip` + `ETag`，所有 POST 自动失效 |
+| `8792 /api/browse` | 热响应 **`30.7 ms`** | SQLite `data_version:total_changes` 零脏读缓存；`1920/1280/960` 三视口零右边界溢出 |
+| `8793 /api/pending` / `/api/telemetry` | `7.9 ms` / `16.0 ms`（`gzip`） | 扫描 `labels/*.json` 内容签名 + 5s TTL；支持 `?since=` 增量拉取 |
+| 自动化测试门禁 | Node **`573/573`** · Pytest **`130/130`** | E2E 动态端口隔离（不中断在线 8789–8793）；24 组合真实 Edge CDP 零报错/零破图/零溢出 |
 
 ## 3. 当前主架构核心能力（V13.0 / V13.1）
 

@@ -7,9 +7,9 @@
 
 | 工作场景 | 入口文档 / 命令 | 核心职责与边界 |
 |---|---|---|
-| **五端工作台一键全开** | [双击启动统一工作台.cmd](../双击启动统一工作台.cmd) / [一键启动全部功能.cmd](../一键启动全部功能.cmd)<br>`node scripts/workspace-launch.mjs` | V13 Supervisor 并行拉起并托管 `8789 壳层 + 8790 / 8791 / 8792 / 8793`（`~0.6s` 冷启动、看门狗防孤儿进程、5MB 日志轮转；仅开 1 个 Edge 标签页） |
-| **8793 任务与资源监视工作台** | [双击启动任务监视器.cmd](../双击启动任务监视器.cmd)<br>`apps/task-monitor/` | CPU / dGPU / VRAM / RAM 实时遥测（增量拉取）、档位热切换、流水线与五服务日志查看、单服务重启与待完成任务跳 8790 |
-| **项目介绍与当前状态** | [项目介绍（README）](../README.md)<br>[全链路状态基线 (2026-12-02)](status/my-twitter.md)<br>[项目状态机](../state/project.json) | 项目定位、统一壳层与四端应用、快速开始；当前实测基线、三维归属分布、数据底座规模与 V13 架构演进 |
+| **五端工作台一键全开** | [双击启动统一工作台.cmd](../双击启动统一工作台.cmd) / [一键启动全部功能.cmd](../一键启动全部功能.cmd)<br>`node scripts/workspace-launch.mjs` | V13 Supervisor 并行拉起并托管 `8789 壳层 + 8790 / 8791 / 8792 / 8793`（`~0.6s` 冷启动、看门狗防孤儿进程、5MB 日志轮转；默认 8790 `--no-batch` 避免与 8793 续跑并发撞车；仅开 1 个 Edge 标签页） |
+| **8793 任务与资源监视工作台** | [双击启动任务监视器.cmd](../双击启动任务监视器.cmd)<br>`apps/task-monitor/` | CPU / dGPU / VRAM / RAM 实时遥测（增量拉取 + `gzip`）、档位热切换、安全暂停与续跑（自动补全依赖并捕获启动期秒退）、流水线与五服务日志查看、单服务重启与待完成任务跳 8790 |
+| **项目介绍与当前状态** | [项目介绍（README）](../README.md)<br>[全链路状态基线 (2026-12-03)](status/my-twitter.md)<br>[项目状态机](../state/project.json) | 项目定位、统一壳层与四端应用、快速开始；当前实测基线、三维归属分布、数据底座规模与 V13.2 架构演进 |
 | **8790 My Twitter 视觉匹配工作台** | [双击启动视觉匹配工作台.cmd](../双击启动视觉匹配工作台.cmd) · [一键继续.cmd](../一键继续.cmd)<br>[工作台操作手册](tools/mike-workbench.md) | 275 项批处理与复核、SHA-1 原片 PotPlayer 核验、吸顶对比、`#provChips`、域名水印与低清缩略图门禁；`gzip + ETag/304` 与全量 POST CSRF 防护；0 云盘写入 |
 | **8791 Mike 片库检索** | [双击启动片库检索.cmd](../双击启动片库检索.cmd)<br>[片库检索手册](tools/catalog-explorer.md) | 10 厂牌官方目录浏览、增量拉新（0 变更自动跳过索引重建）、`--stage` 原子热重载、多源磁力优选、`cloud_state` 筛选、追新订阅与 PotPlayer 播放 |
 | **8792 PikPak 网盘管家** | [双击启动网盘管家.cmd](../双击启动网盘管家.cmd)<br>[网盘管家手册](tools/drive-manager.md)<br>`node scripts/cloud-autopilot.mjs` | `drive-state.sqlite` 全景浏览与排序、L1–L4 去重并排审计与 `safe_auto` 批量安全隔离、异步目录同步、常驻 CLI 认证状态胶囊、批量归档防呆与 `_trash/` 结算 |
@@ -22,10 +22,11 @@
 
 ## 2. 当前生效架构与活跃方案 (Active Generation)
 
-日常架构参考仅需关注 **V13.0 / V13.1** 及未彻底核销的待确认项清单：
+日常架构参考仅需关注 **V13.0–V13.2** 及未彻底核销的待确认项清单：
 
 | 方案文档 | 状态 | 核心能力与说明 |
 |---|---|---|
+| [Provenance Workbench (V13.2) 全方位深度体检与 Wave 1–3 整改闭环](plans/deep-audit-report-20261203.md) | ✅ 已合入 `main` (2026-12-03) | 四端 `POST /api/ui-prefs` CSRF 403 守卫、8791 FTS5 特殊字符转义与 LIKE 降级、8792 窄/中屏零右边界溢出、8790 横幅/侧栏口径统一与异步预热（62ms）、8791 零破图、8793 缓存/fd/续跑与实时进度修复、启动器默认 `--no-batch` 防双批跑冲突、共享 `gzip` 与动态端口 E2E 门禁（Node 573/573、Pytest 130/130） |
 | [Provenance Workbench V13.0 / V13.1 架构重构与性能优化总览](plans/v13-workbench-overhaul-summary.md) | ✅ 已合入 `main` (2026-12-02) | 0.62s 并行冷启动与零孤儿进程看门狗；8789 静态化 + Protocol v2 + 零 404 `innerHTML` 改写；8793 模块化 + 原生 `node:sqlite` + 五服务日志；8791 零变更跳过重建 + 8792 异步同步；8790 `gzip+ETag/304`（58ms 热响应）+ 全量 POST CSRF 守卫；安全磁盘 GC 工具与真实 Edge CDP 门禁 |
 | [任务与资源监视工作台设计 (8793)](plans/task-monitor-workbench.md) | ✅ 已完成并由 V13 模块化 (2026-12-02) | 8793 独立遥测/档位/日志/待办工作台，V13 已前后端分离至 `apps/task-monitor/` |
 | [片库检索 / 云盘整理后续优化](plans/catalog-explorer-cloud-followups.md) | ⚠️ F1–F4 主体已完成；保留待人工核销清单 | 仅留 `_trash/My Pack` 4 个待复核文件及 `pervcity:dab1d33701f5702f` 失效 URL 待定夺 |

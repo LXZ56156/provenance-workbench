@@ -230,3 +230,30 @@
 - **Wave 3 — 性能与自动化测试门禁**
   1. 修复 `[P1-05]` & `[P3-01]`：为 `8790 /api/results` 增加启动异步预热，为 `8791/8792/8793` 大载荷 JSON 统一启用共享 `gzip`。
   2. 修复 `[P1-04]` & `[P2-03]`：隔离 E2E 测试端口（不抢占生产 `8789–8793`），修复 `image-search-integration.test.mjs` 重复提交竞态与 `real-edge-e2e.test.mjs` 分段帧断言，并在 CDP 门禁中新增 CSRF、FTS5 特殊字符、子元素右边界溢出与 `naturalWidth === 0` 断言。
+
+---
+
+## 6. 整改闭环与实机验收记录（2026-12-03）
+
+本报告中的 **Wave 1 → Wave 2 → Wave 3** 全部修复项及实机运行期发现的 `8793` 续跑 / 双批跑冲突问题已全部落地并合入 `main`：
+
+- **Wave 1–3 主修复**（提交 `40e2af3`）：
+  - `[P0-01]` 四端 `POST /api/ui-prefs` 环回与同源 CSRF 403 校验（`workspace-services.mjs` + 四端服务端）。
+  - `[P0-02]` `8791` FTS5 特殊字符清洗/双引号包裹 + `ERR_SQLITE_ERROR` `LIKE` 降级兜底。
+  - `[P1-01]` `8792` 浏览表 `table-layout: fixed` + 响应式列宽收紧，消除 `1280×720` / `960×720` 右边界溢出。
+  - `[P1-02]` `resolvePythonExecutable()` 优先探测 `.venv-vision/Scripts/python.exe`。
+  - `[P1-03]` `8790` 抽取共享 `computeRunSummary()`，统一侧栏、顶部横幅与壳层进度/耗时口径。
+  - `[P1-04]` `WorkflowStore.locked()` 增加进程内 FIFO 队列修复 20 并发重复提交竞态；E2E 改为动态空闲端口并补齐 CSRF、FTS5、`naturalWidth === 0`、1280/960 子元素溢出门禁。
+  - `[P1-05]` & `[P3-01]` `8790 /api/results` 启动异步预热（实测 `62 ms`）；共享 `sendJsonCompressed` 接入 `8791 /api/search|facets`、`8792 /api/dedup`、`8793 /api/telemetry`。
+  - `[P2-01]` `8791` 移除空 `src=""` 占位 `<img>`，改为按需挂载并在关闭灯箱/速览时卸载。
+  - `[P2-02]` `8793` `readLogTail` `try...finally` 关闭 `fd`、`pendingCache` 扫描 `labels/*.json` + 5s TTL、移除 `'2026-11-29'` 硬编码。
+  - `[P2-03]` `8789` 幂等 `GET /api/*` 150ms 短退避重试 + 单双引号静态路径改写 + `STUDIO_PORT_MAP` 测试隔离。
+  - `[P2-04]` `workspace-gc.mjs` 修正 `/^state\/project\.json$/i`，清理 0 字节空库 `state/vlm_cache.sqlite`。
+  - `[P2-05]` 同步 `docs/status/my-twitter.md` 275 项实测基线；`twitter-match-batch.py` 补齐 `user_locked: true` 回写。
+- **续跑与启动器并发加固**（提交 `a15296e`、`4687db5`）：
+  - 收窄 `twitter-workbench-run.mjs` 的 `SCAN_MISSING` 检查至仅 `ingest` 阶段；`8793 /api/resume` 捕获启动期 350ms 秒退并透传错误码；`8790 /api/resume` 保留 `target_tasks`。
+  - `workspace-launch.mjs` 默认向 `8790` 传入 `--no-batch`，杜绝自启后台批跑与 `8793` 续跑并发撞车；`8793` `parseLiveProgress` 仅解析最后一段 `--- <timestamp> ---` 之后的本轮日志。
+- **最终实机验收数据**：
+  - `node --test tests/*.test.mjs`：**573 pass / 0 fail**（在线 `8789–8793` 零中断）。
+  - `pytest tests/ -q`：**130 passed, 8 skipped, 22 subtests passed**（0 fail）。
+  - 真实 Edge CDP（`1920×1080` / `1280×720` / `960×720` × 深浅双主题，24 组合）：控制台/网络/JS 报错 **`0`**、破图 **`0`**、视口右边界溢出 **`0`**；四端 CSRF 均返回 **`403`**；`8791 /api/search?q=R%26B` 返回 **`200`**；`8790 /api/results` 预热响应 **`62 ms`**。
