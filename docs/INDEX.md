@@ -5,11 +5,12 @@
 
 ---
 
-## 1. 一键全开与三端应用手册
+## 1. 一键全开与五端应用手册
 
 | 工作场景 | 入口文档 / 命令 | 核心职责与边界 |
 |---|---|---|
-| **三端工作台一键全开** | 根目录 [一键启动全部功能.cmd](file:///d:/projects/PikPak/一键启动全部功能.cmd)<br>`node scripts/workspace-launch.mjs` | 前台命令行窗口托管启动 `8790 + 8791 + 8792`（关黑框即停；加 `--detach` 可后台驻留） |
+| **五端工作台一键全开** | 根目录 [双击启动统一工作台.cmd](file:///d:/projects/PikPak/双击启动统一工作台.cmd) / [一键启动全部功能.cmd](file:///d:/projects/PikPak/一键启动全部功能.cmd)<br>`node scripts/workspace-launch.mjs` | V13 Supervisor 前台托管启动 `8789 壳层 + 8790 / 8791 / 8792 / 8793`（看门狗防孤儿进程 + 日志自动轮转；仅开 1 个 Edge 标签页） |
+| **8793 任务与资源监视工作台** | 根目录 `双击启动任务监视器.cmd`<br>`apps/task-monitor/` | CPU / dGPU / VRAM / RAM 实时遥测、档位热切换、流水线与五服务自身日志查看、单服务重启与待完成任务跳 8790 |
 | **项目介绍与当前状态** | [项目介绍（README）](../README.md)<br>[全链路状态基线 (2026-11-29)](status/my-twitter.md)<br>[项目状态机](file:///d:/projects/PikPak/state/project.json) | 项目定位、三个本地应用与快速开始；当前实测基线、三维归属分布、数据底座规模与架构演进 |
 | **8790 My Twitter 视觉匹配工作台** | 根目录 `双击启动视觉匹配工作台.cmd`<br>根目录 `一键继续.cmd`<br>[工作台操作手册](tools/mike-workbench.md) | 275 项批处理与复核、SHA-1 原片 PotPlayer 核验、吸顶对比、`#provChips`、域名水印与低清缩略图门禁；0 云盘写入 |
 | **8791 Mike 片库检索** | 根目录 `双击启动片库检索.cmd`<br>[片库检索手册](tools/catalog-explorer.md) | `24,320` 场目录（Mike `5,255`）、10 厂牌增量拉新与 `--stage` 原子热重载（自动屏蔽跨站转播错牌）、多源磁力优选、`cloud_state` 筛选、追新订阅与 PotPlayer 播放 |

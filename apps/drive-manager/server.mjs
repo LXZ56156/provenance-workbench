@@ -35,6 +35,7 @@ import { createDownloadsBackend } from '../../scripts/lib/pikpak-downloads.mjs';
 import { handlePikPakAuthRoutes, isAuthError, readCli } from '../../scripts/lib/pikpak-cli.mjs';
 import { buildArchiveName, createNameParser, parseName } from '../../scripts/lib/name-parse.mjs';
 import { runAutopilot, syncLiveCloudTree } from '../../scripts/cloud-autopilot.mjs';
+import { startParentWatchdog } from '../../scripts/lib/process-watchdog.mjs';
 import { checkServicesStatus, ensureWorkspaceServices, handleUiPrefsRequest, serveSharedAsset } from '../../scripts/lib/workspace-services.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
