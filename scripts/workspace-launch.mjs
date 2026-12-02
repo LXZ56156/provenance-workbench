@@ -15,7 +15,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rotateLogIfNeeded } from './lib/fs-atomic.mjs';
 import {
-  inspectListeningPort,
+  findListeningPidsByPorts,
+  inspectListeningPortsBatch,
   isOwnedProcess,
   isProcessAlive,
   killProcessTreeAsync,
@@ -33,9 +34,10 @@ const detachMode = process.argv.includes('--detach');
 const SHELL_PORT = Number(process.env.STUDIO_SHELL_PORT || 8789);
 const SHELL_URL = `http://127.0.0.1:${SHELL_PORT}/`;
 const SUPERVISOR_TOKEN = crypto.randomBytes(6).toString('hex');
+const bootStartedAt = Date.now();
 
 console.log('====================================================================');
-console.log(' Provenance Studio 一键统一工作台启动器 (V13 Supervisor)');
+console.log(' Provenance Studio 一键统一工作台启动器 (V13 Fast Parallel Supervisor)');
 console.log(`   - 127.0.0.1:${SHELL_PORT}  统一保活壳层（唯一浏览器入口）`);
 console.log(`   - 127.0.0.1:${Number(process.env.WORKBENCH_PORT || 8790)}  My Twitter 视觉匹配工作台`);
 console.log(`   - 127.0.0.1:${Number(process.env.EXPLORER_PORT || 8791)}  Mike 片库检索`);
@@ -109,32 +111,13 @@ function openBrowser(target) {
   spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true }).unref();
 }
 
-async function stopOwnedStaleServiceOnPort(svc) {
-  const owners = inspectListeningPort(svc.port);
-  if (!owners.length) return { ok: true };
-  const owned = owners.filter(o => !o.cmd || isOwnedProcess(o, svc.matchPatterns));
-  const foreign = owners.filter(o => o.cmd && !isOwnedProcess(o, svc.matchPatterns));
-  if (foreign.length) {
-    console.error(`[CONFLICT] 端口 ${svc.port} 被非本项目进程占用 (PID=${foreign.map(f => f.pid).join(',')}): ${foreign[0].cmd}`);
-    return { ok: false, foreign };
-  }
-  if (!owned.length) return { ok: true };
-  console.log(`[PORT] ${svc.name} 端口 ${svc.port} 已有旧实例 (${owned.map(o => o.pid).join(',')})，正在安全接管重启...`);
-  await Promise.all(owned.map(o => killProcessTreeAsync(o.pid)));
-  for (let i = 0; i < 20; i += 1) {
-    await new Promise(r => setTimeout(r, 150));
-    if (!inspectListeningPort(svc.port).length) break;
-  }
-  return { ok: true };
-}
-
 // Reap stale previous supervisor if still alive in foreground takeover mode
 if (!detachMode) {
   const prev = readSupervisorManifest(ROOT);
   if (prev?.supervisor_pid && prev.supervisor_pid !== process.pid && isProcessAlive(prev.supervisor_pid)) {
     console.log(`[SUPERVISOR] 检测到已有运行中的主控实例 (PID=${prev.supervisor_pid})，正在优雅接管...`);
     await killProcessTreeAsync(prev.supervisor_pid);
-    await new Promise(r => setTimeout(r, 300));
+    await new Promise(r => setTimeout(r, 200));
   }
 }
 
@@ -193,20 +176,47 @@ if (!detachMode) {
   process.on('exit', () => shutdownAllSync());
 }
 
-for (const svc of SERVICES) {
-  if (detachMode) {
-    const alreadyUp = await pingLocalPort(svc.port, svc.healthPath);
-    if (alreadyUp) {
-      console.log(`[OK] ${svc.name} 已在运行 (${svc.url})`);
-      continue;
-    }
-  } else {
-    const takeover = await stopOwnedStaleServiceOnPort(svc);
-    if (!takeover.ok) {
-      console.error(`[ABORT] 无法接管端口 ${svc.port}，请先关闭占用该端口的外部程序后重试。`);
+// Single-pass batch port inspection (1 fast netstat; 0 PowerShell calls when ports are free)
+const servicesToSpawn = [];
+if (detachMode) {
+  const healthResults = await Promise.all(SERVICES.map(async svc => ({
+    svc,
+    up: await pingLocalPort(svc.port, svc.healthPath, 800),
+  })));
+  for (const { svc, up } of healthResults) {
+    if (up) console.log(`[OK] ${svc.name} 已在运行 (${svc.url})`);
+    else servicesToSpawn.push(svc);
+  }
+} else {
+  const portOwners = inspectListeningPortsBatch(SERVICES.map(s => s.port));
+  const pidsToKill = new Set();
+  const busyPorts = [];
+  for (const svc of SERVICES) {
+    const owners = portOwners.get(svc.port) || [];
+    const foreign = owners.filter(o => o.cmd && !isOwnedProcess(o, svc.matchPatterns));
+    if (foreign.length) {
+      console.error(`[CONFLICT] 端口 ${svc.port} 被非本项目进程占用 (PID=${foreign.map(f => f.pid).join(',')}): ${foreign[0].cmd}`);
       await shutdownAllAsync(2);
     }
+    if (owners.length) {
+      console.log(`[PORT] ${svc.name} 端口 ${svc.port} 已有旧实例 (${owners.map(o => o.pid).join(',')})，正在安全接管重启...`);
+      for (const o of owners) pidsToKill.add(o.pid);
+      busyPorts.push(svc.port);
+    }
+    servicesToSpawn.push(svc);
   }
+  if (pidsToKill.size) {
+    await Promise.all([...pidsToKill].map(pid => killProcessTreeAsync(pid)));
+    for (let i = 0; i < 20; i += 1) {
+      await new Promise(r => setTimeout(r, 100));
+      const remaining = findListeningPidsByPorts(busyPorts);
+      if ([...remaining.values()].every(arr => arr.length === 0)) break;
+    }
+  }
+}
+
+// Spawn all needed services concurrently and wait for /api/health in parallel
+for (const svc of servicesToSpawn) {
   const logPath = path.join(logsDir, `${svc.port}.log`);
   rotateLogIfNeeded(logPath);
   const logOut = fs.openSync(logPath, 'a');
@@ -225,29 +235,32 @@ for (const svc of SERVICES) {
   if (detachMode) child.unref();
   children.push({ svc, child });
   fs.closeSync(logOut);
-  persistManifest();
+}
+persistManifest();
 
+await Promise.all(children.map(async ({ svc, child }) => {
   let ready = false;
-  for (let i = 0; i < 40; i += 1) {
+  for (let i = 0; i < 80; i += 1) {
     if (child.exitCode !== null) break;
-    await new Promise(r => setTimeout(r, 300));
-    if (await pingLocalPort(svc.port, svc.healthPath)) {
+    if (await pingLocalPort(svc.port, svc.healthPath, 800)) {
       ready = true;
       break;
     }
+    await new Promise(r => setTimeout(r, 100));
   }
   console.log(ready ? `[UP] ${svc.name} 已就绪 (${svc.url})` : `[WARN] ${svc.name} 启动较慢，请稍候访问 (${svc.url})`);
-}
+}));
 
+const elapsedSec = ((Date.now() - bootStartedAt) / 1000).toFixed(2);
 if (!noOpen) {
   openBrowser(SHELL_URL);
 }
 
 if (detachMode) {
-  if (!noOpen) console.log(`\n全套服务（8789 壳层 + 8790 / 8791 / 8792 / 8793）已在后台启动，已打开统一入口：${SHELL_URL}`);
+  if (!noOpen) console.log(`\n全套服务已就绪（耗时 ${elapsedSec}s），已打开统一入口：${SHELL_URL}`);
 } else {
   console.log('\n====================================================================');
-  console.log(` 统一工作台已就绪：${SHELL_URL}`);
+  console.log(` 统一工作台已就绪：${SHELL_URL}（启动耗时 ${elapsedSec}s）`);
   console.log(' 全部服务（8789 / 8790 / 8791 / 8792 / 8793）已由当前命令行窗口托管：');
   console.log(' - 关闭网页标签页不会停止服务');
   console.log(' - 关闭此命令行窗口（或按 Ctrl+C）将优雅停止全部托管服务（含看门狗防孤儿）');

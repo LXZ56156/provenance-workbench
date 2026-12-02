@@ -112,7 +112,7 @@ test('real Edge browser e2e: segment navigation, compilation target alignment, a
       targetFramesCount: document.querySelectorAll('#targetGridHost img[data-role="target-set"]').length,
       pillsCount: document.querySelectorAll('.seg-pill').length,
       hasNavButtons: Boolean(document.querySelector('.seg-nav-btn[data-seg-nav="1"]')),
-      topImages: Array.from(document.querySelectorAll('#topCompare figure > img')).map(img => img.src)
+      topImages: Array.from(document.querySelectorAll('#topCompare img[alt="target frame"], #topCompare img[alt="selected candidate"]')).map(img => img.src)
     })`);
 
     console.log('   TW-0007 初始分段:', tw7Initial.focusedSegment);

@@ -48,51 +48,69 @@ export function startParentWatchdog({
   };
 }
 
+export function findListeningPidsByPorts(ports = []) {
+  const wanted = new Set(ports.map(Number).filter(p => Number.isSafeInteger(p) && p > 0));
+  const result = new Map([...wanted].map(p => [p, []]));
+  if (!wanted.size || process.platform !== 'win32') return result;
+  try {
+    const out = spawnSync('netstat', ['-ano', '-p', 'tcp'], { encoding: 'utf8', windowsHide: true, timeout: 4000 }).stdout || '';
+    for (const line of out.split(/\r?\n/)) {
+      if (!line.includes('LISTENING')) continue;
+      const cols = line.trim().split(/\s+/);
+      if (cols.length < 5) continue;
+      const idx = cols[1].lastIndexOf(':');
+      if (idx < 0) continue;
+      const port = Number(cols[1].slice(idx + 1));
+      if (!wanted.has(port)) continue;
+      const pid = Number(cols[cols.length - 1]);
+      if (Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid) {
+        const arr = result.get(port);
+        if (arr && !arr.includes(pid)) arr.push(pid);
+      }
+    }
+  } catch { /* ignore */ }
+  return result;
+}
+
+function queryProcessDetailsBatch(pids = []) {
+  const unique = [...new Set(pids.map(Number).filter(n => Number.isSafeInteger(n) && n > 0))];
+  const map = new Map();
+  if (!unique.length || process.platform !== 'win32') return map;
+  const filter = unique.map(id => `ProcessId=${id}`).join(' OR ');
+  const ps = `Get-CimInstance Win32_Process -Filter "${filter}" -ErrorAction SilentlyContinue | Select-Object @{N='pid';E={[int]$_.ProcessId}},@{N='name';E={[string]$_.Name}},@{N='cmd';E={[string]$_.CommandLine}} | ConvertTo-Json -Compress -Depth 2`;
+  try {
+    const res = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 4500,
+    });
+    if (res.status === 0 && res.stdout && res.stdout.trim()) {
+      const parsed = JSON.parse(res.stdout.trim());
+      const list = Array.isArray(parsed) ? parsed : [parsed];
+      for (const item of list) {
+        if (item?.pid) map.set(Number(item.pid), { pid: Number(item.pid), name: String(item.name || ''), cmd: String(item.cmd || '') });
+      }
+    }
+  } catch { /* fallback to bare pid */ }
+  return map;
+}
+
+export function inspectListeningPortsBatch(ports = []) {
+  const byPort = findListeningPidsByPorts(ports);
+  const allPids = [];
+  for (const list of byPort.values()) allPids.push(...list);
+  const details = allPids.length ? queryProcessDetailsBatch(allPids) : new Map();
+  const out = new Map();
+  for (const [port, pids] of byPort.entries()) {
+    out.set(port, pids.map(pid => details.get(pid) || { pid, name: '', cmd: '' }));
+  }
+  return out;
+}
+
 export function inspectListeningPort(port) {
   const p = Number(port);
   if (!Number.isSafeInteger(p) || p <= 0) return [];
-  if (process.platform === 'win32') {
-    const ps = [
-      `$conns = Get-NetTCPConnection -LocalPort ${p} -State Listen -ErrorAction SilentlyContinue;`,
-      `$pids = @($conns | Select-Object -ExpandProperty OwningProcess -Unique);`,
-      `$out = @();`,
-      `foreach ($id in $pids) {`,
-      `  if ($id -le 0) { continue }`,
-      `  $pr = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue;`,
-      `  $out += [pscustomobject]@{ pid = [int]$id; name = if ($pr) { [string]$pr.Name } else { '' }; cmd = if ($pr) { [string]$pr.CommandLine } else { '' } };`,
-      `}`,
-      `$out | ConvertTo-Json -Compress -Depth 2`,
-    ].join(' ');
-    try {
-      const res = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
-        encoding: 'utf8',
-        windowsHide: true,
-        timeout: 4500,
-      });
-      if (res.status === 0 && res.stdout && res.stdout.trim()) {
-        const parsed = JSON.parse(res.stdout.trim());
-        const list = Array.isArray(parsed) ? parsed : [parsed];
-        return list.filter(x => Number.isSafeInteger(Number(x?.pid)) && Number(x.pid) > 0 && Number(x.pid) !== process.pid);
-      }
-    } catch { /* fall through to netstat */ }
-
-    try {
-      const out = spawnSync('netstat', ['-ano', '-p', 'tcp'], { encoding: 'utf8', windowsHide: true, timeout: 4000 }).stdout || '';
-      const pids = new Set();
-      for (const line of out.split(/\r?\n/)) {
-        if (!line.includes('LISTENING')) continue;
-        const cols = line.trim().split(/\s+/);
-        if (cols.length >= 5 && cols[1].endsWith(`:${p}`)) {
-          const pid = Number(cols[cols.length - 1]);
-          if (Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid) pids.add(pid);
-        }
-      }
-      return [...pids].map(pid => ({ pid, name: '', cmd: '' }));
-    } catch {
-      return [];
-    }
-  }
-  return [];
+  return inspectListeningPortsBatch([p]).get(p) || [];
 }
 
 export function isOwnedProcess(procInfo, matchPatterns = []) {

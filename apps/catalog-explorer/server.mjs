@@ -1726,7 +1726,7 @@ function spawnAsync(command, args, { cwd = ROOT, env = process.env, onLine = nul
   });
 }
 
-async function runCatalogSyncPipeline({ pages = 1, studios = '' } = {}) {
+async function runCatalogSyncPipeline({ pages = 1, studios = '', force = false } = {}) {
   if (syncState.status === 'running') {
     const err = new Error('SYNC_IN_PROGRESS');
     err.code = 'SYNC_IN_PROGRESS';
@@ -1762,60 +1762,77 @@ async function runCatalogSyncPipeline({ pages = 1, studios = '' } = {}) {
       if (jsonStart >= 0) fetchSummary = JSON.parse(fetchRes.stdout.slice(jsonStart));
     } catch { fetchSummary = { raw: fetchRes.stdout }; }
 
-    syncState.stage = 'refreshing_explorer_index';
-    syncState.pct = 46;
-    syncState.detail = '正在重建检索索引与等价片源映射…';
-    syncState.heartbeat_at = new Date().toISOString();
-    await spawnAsync(process.execPath, [path.join(ROOT, 'scripts', 'refresh-catalog-explorer.mjs'), '--stage'], {
-      env: { ...process.env, PYTHON: python, EXPLORER_STAGE: '1' },
-      onLine: line => {
-        pushSyncLog(line);
-        const m = /\[STAGE\s+(\d+)\/(\d+)\]\s*(.+)/.exec(line);
-        if (m) {
-          const cur = Number(m[1]);
-          const tot = Math.max(1, Number(m[2]));
-          syncState.pct = Math.min(86, 46 + Math.round(((cur - 0.4) / tot) * 40));
-          syncState.detail = `索引子步骤 ${cur}/${tot}：${m[3].trim()}`;
-        }
-      },
-    });
+    const newScenes = Number(fetchSummary.new_scenes || 0);
+    const downloadedPreviews = Number(fetchSummary.downloaded_previews || 0);
+    const updatedDates = Number(fetchSummary.updated_dates || 0);
+    const healed = Number(fetchSummary.healed || 0);
+    const hasChanges = (newScenes + downloadedPreviews + updatedDates + healed) > 0;
 
-    syncState.stage = 'hot_reloading_db';
-    syncState.pct = 89;
-    syncState.detail = '正在原子热切换 explorer.sqlite…';
-    syncState.heartbeat_at = new Date().toISOString();
-    const reloadInfo = reloadExplorerDb();
-    pushSyncLog(`热切换完成 (equivalents=${reloadInfo.equivalents})`);
-
-    const vecScript = path.join(ROOT, 'scripts', 'update_visual_index_incremental.py');
-    if (Number(fetchSummary.new_scenes || 0) > 0 && fs.existsSync(vecScript)) {
-      syncState.stage = 'updating_visual_index';
-      syncState.pct = 94;
-      syncState.detail = `正在为 ${fetchSummary.new_scenes} 部新片追加视觉向量…`;
+    let reloadInfo = null;
+    let skippedIndexRebuild = false;
+    if (!hasChanges && !force && fs.existsSync(EXPLORER)) {
+      skippedIndexRebuild = true;
+      pushSyncLog('全厂牌检查完成：0 新增 / 0 剧照 / 0 日期补全 / 0 自愈，跳过索引重建');
+    } else {
+      syncState.stage = 'refreshing_explorer_index';
+      syncState.pct = 46;
+      syncState.detail = '正在重建检索索引与等价片源映射…';
       syncState.heartbeat_at = new Date().toISOString();
-      const visionPython = process.env.VISION_PYTHON || path.join(
-        ROOT, '.venv-vision', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python',
-      );
-      const pyExe = fs.existsSync(visionPython) ? visionPython : python;
-      try {
-        await spawnAsync(pyExe, ['-I', vecScript], { onLine: line => pushSyncLog(line) });
-      } catch (vecErr) {
-        pushSyncLog(`[warn] 增量向量更新跳过: ${vecErr.message}`);
-        console.warn(`[sync-latest] 增量向量更新跳过: ${vecErr.message}`);
+      await spawnAsync(process.execPath, [path.join(ROOT, 'scripts', 'refresh-catalog-explorer.mjs'), '--stage'], {
+        env: { ...process.env, PYTHON: python, EXPLORER_STAGE: '1' },
+        onLine: line => {
+          pushSyncLog(line);
+          const m = /\[STAGE\s+(\d+)\/(\d+)\]\s*(.+)/.exec(line);
+          if (m) {
+            const cur = Number(m[1]);
+            const tot = Math.max(1, Number(m[2]));
+            syncState.pct = Math.min(86, 46 + Math.round(((cur - 0.4) / tot) * 40));
+            syncState.detail = `索引子步骤 ${cur}/${tot}：${m[3].trim()}`;
+          }
+        },
+      });
+
+      syncState.stage = 'hot_reloading_db';
+      syncState.pct = 89;
+      syncState.detail = '正在原子热切换 explorer.sqlite…';
+      syncState.heartbeat_at = new Date().toISOString();
+      reloadInfo = reloadExplorerDb();
+      pushSyncLog(`热切换完成 (equivalents=${reloadInfo.equivalents})`);
+
+      const vecScript = path.join(ROOT, 'scripts', 'update_visual_index_incremental.py');
+      if (newScenes > 0 && fs.existsSync(vecScript)) {
+        syncState.stage = 'updating_visual_index';
+        syncState.pct = 94;
+        syncState.detail = `正在为 ${newScenes} 部新片追加视觉向量…`;
+        syncState.heartbeat_at = new Date().toISOString();
+        const visionPython = process.env.VISION_PYTHON || path.join(
+          ROOT, '.venv-vision', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python',
+        );
+        const pyExe = fs.existsSync(visionPython) ? visionPython : python;
+        try {
+          await spawnAsync(pyExe, ['-I', vecScript], { onLine: line => pushSyncLog(line) });
+        } catch (vecErr) {
+          pushSyncLog(`[warn] 增量向量更新跳过: ${vecErr.message}`);
+          console.warn(`[sync-latest] 增量向量更新跳过: ${vecErr.message}`);
+        }
       }
     }
 
     syncState.status = 'done';
     syncState.stage = 'completed';
     syncState.pct = 100;
-    syncState.detail = `同步完成：新增 ${Number(fetchSummary.new_scenes || 0)} 部`;
+    syncState.detail = skippedIndexRebuild
+      ? '全厂牌检查完成：暂无新片或变更（已跳过索引重建）'
+      : `同步完成：新增 ${newScenes} 部`;
     syncState.finished_at = new Date().toISOString();
     syncState.heartbeat_at = syncState.finished_at;
     syncState.last_result = {
       ok: true,
-      new_scenes: Number(fetchSummary.new_scenes || 0),
-      downloaded_previews: Number(fetchSummary.downloaded_previews || 0),
-      updated_dates: Number(fetchSummary.updated_dates || 0),
+      new_scenes: newScenes,
+      downloaded_previews: downloadedPreviews,
+      updated_dates: updatedDates,
+      healed,
+      skipped_index_rebuild: skippedIndexRebuild,
       by_studio: fetchSummary.by_studio || {},
       reload: reloadInfo,
       finished_at: syncState.finished_at,
@@ -1840,16 +1857,17 @@ async function catalogSyncLatestHandler(req, res) {
   try { body = await readJsonBody(req); } catch { body = {}; }
   const pages = Math.max(1, Math.min(5, Number(body?.pages || 1) || 1));
   const studios = typeof body?.studios === 'string' ? body.studios : '';
+  const force = body?.force === true;
   const asyncMode = body?.async === true;
 
   if (asyncMode) {
-    runCatalogSyncPipeline({ pages, studios }).catch(err => {
+    runCatalogSyncPipeline({ pages, studios, force }).catch(err => {
       console.error('[sync-latest async]', err.message);
     });
     return json(res, 202, { ok: true, accepted: true, sync: syncState });
   }
   try {
-    const result = await runCatalogSyncPipeline({ pages, studios });
+    const result = await runCatalogSyncPipeline({ pages, studios, force });
     return json(res, 200, result);
   } catch (error) {
     return json(res, 500, { ok: false, error: error.message, sync: syncState });
