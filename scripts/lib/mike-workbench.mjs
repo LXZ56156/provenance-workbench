@@ -730,7 +730,7 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
     if (request.method === 'GET' && url.pathname === '/api/health') {
       return json(response, 200, { ok: true, service: 'workbench' });
     }
-    if (handleUiPrefsRequest(root, request, response, url.pathname)) return;
+    if (handleUiPrefsRequest(root, request, response, url.pathname, { port: server.address()?.port || port })) return;
     if (await handlePikPakAuthRoutes(request, response, url.pathname, { localWriteAllowed: req => localWriteAllowed(req, server) })) return;
     if (request.method === 'POST') {
       if (!localPostAllowed(request, server)) {
@@ -1466,6 +1466,11 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
     server.once('error', reject);
     server.listen(port, host, () => {
       server.removeListener('error', reject);
+      const warmupTimer = setTimeout(() => {
+        try { getResultsPayload(); } catch { /* ignore warmup failure */ }
+      }, 15);
+      warmupTimer.unref?.();
+      server.once('close', () => clearTimeout(warmupTimer));
       resolve(server);
     });
   });

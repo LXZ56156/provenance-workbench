@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 // Restricted browser runtimes omit process; keep locking but never guess PID liveness there.
 const runtimeProcess = typeof process === 'undefined' ? null : process;
+const IN_PROCESS_LOCK_QUEUES = new Map();
 
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
@@ -94,45 +95,57 @@ export class WorkflowStore {
     try { await fs.rename(temp, file); } catch (e) { await fs.rm(temp, { force: true }); throw e; }
   }
   async locked(fn) {
-    await fs.mkdir(path.dirname(this.lockPath), { recursive: true });
-    const deadline = Date.now() + 10000;
-    while (true) {
-      try {
-        await fs.mkdir(this.lockPath);
-        await fs.writeFile(path.join(this.lockPath, 'owner.json'), json({ pid: runtimeProcess?.pid ?? null, created_at: new Date().toISOString() }));
-        break;
-      } catch (e) {
-        if (e.code !== 'EEXIST') throw e;
-        let owner;
-        try { owner = await this.read(path.join(this.lockPath, 'owner.json')); } catch {}
-        if (owner?.pid && runtimeProcess) {
-          let dead = false;
-          try { runtimeProcess.kill(owner.pid, 0); } catch (err) { dead = err.code === 'ESRCH'; }
-          if (dead) {
-            // Serialize stale-lock reclaimers and re-read ownership: a second
-            // contender must never remove a newly acquired live lock.
-            let reclaim;
-            const reclaimPath = `${this.lockPath}.reclaim`;
-            try {
-              reclaim = await fs.open(reclaimPath, 'wx');
-              const current = await this.read(path.join(this.lockPath, 'owner.json'));
-              let stillDead = false;
-              try { runtimeProcess.kill(current.pid, 0); } catch (err) { stillDead = err.code === 'ESRCH'; }
-              if (stillDead) {
-                const abandoned = `${this.lockPath}.abandoned.${crypto.randomUUID()}`;
-                await fs.rename(this.lockPath, abandoned);
-                await fs.rm(abandoned, { recursive: true });
+    const key = this.lockPath;
+    const prev = IN_PROCESS_LOCK_QUEUES.get(key) || Promise.resolve();
+    let releaseQueue;
+    const tail = new Promise(resolve => { releaseQueue = resolve; });
+    const nextQueue = prev.catch(() => {}).then(() => tail);
+    IN_PROCESS_LOCK_QUEUES.set(key, nextQueue);
+    await prev.catch(() => {});
+    try {
+      await fs.mkdir(path.dirname(this.lockPath), { recursive: true });
+      const deadline = Date.now() + 20000;
+      while (true) {
+        try {
+          await fs.mkdir(this.lockPath);
+          await fs.writeFile(path.join(this.lockPath, 'owner.json'), json({ pid: runtimeProcess?.pid ?? null, created_at: new Date().toISOString() }));
+          break;
+        } catch (e) {
+          if (e.code !== 'EEXIST') throw e;
+          let owner;
+          try { owner = await this.read(path.join(this.lockPath, 'owner.json')); } catch {}
+          if (owner?.pid && runtimeProcess) {
+            let dead = false;
+            try { runtimeProcess.kill(owner.pid, 0); } catch (err) { dead = err.code === 'ESRCH'; }
+            if (dead) {
+              // Serialize stale-lock reclaimers and re-read ownership: a second
+              // contender must never remove a newly acquired live lock.
+              let reclaim;
+              const reclaimPath = `${this.lockPath}.reclaim`;
+              try {
+                reclaim = await fs.open(reclaimPath, 'wx');
+                const current = await this.read(path.join(this.lockPath, 'owner.json'));
+                let stillDead = false;
+                try { runtimeProcess.kill(current.pid, 0); } catch (err) { stillDead = err.code === 'ESRCH'; }
+                if (stillDead) {
+                  const abandoned = `${this.lockPath}.abandoned.${crypto.randomUUID()}`;
+                  await fs.rename(this.lockPath, abandoned);
+                  await fs.rm(abandoned, { recursive: true });
+                }
+              } catch {} finally {
+                if (reclaim) { await reclaim.close(); await fs.rm(reclaimPath, { force: true }); }
               }
-            } catch {} finally {
-              if (reclaim) { await reclaim.close(); await fs.rm(reclaimPath, { force: true }); }
             }
           }
+          if (Date.now() > deadline) throw new Error('Workflow lock busy; retry later (do not delete a live lock)');
+          await new Promise(resolve => setTimeout(resolve, 40));
         }
-        if (Date.now() > deadline) throw new Error('Workflow lock busy; retry later (do not delete a live lock)');
-        await new Promise(resolve => setTimeout(resolve, 40));
       }
+      try { return await fn(); } finally { await fs.rm(this.lockPath, { recursive: true }); }
+    } finally {
+      releaseQueue();
+      if (IN_PROCESS_LOCK_QUEUES.get(key) === nextQueue) IN_PROCESS_LOCK_QUEUES.delete(key);
     }
-    try { return await fn(); } finally { await fs.rm(this.lockPath, { recursive: true }); }
   }
   taskPath(id) { return path.join(this.paths.tasks, `${identifier(id)}.json`); }
   async task(id) {

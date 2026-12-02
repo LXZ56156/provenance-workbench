@@ -13,6 +13,7 @@ import {
   handleUiPrefsRequest,
   pingLocalPort,
   restartWorkspaceService,
+  sendJsonCompressed,
   serveSharedAsset,
 } from './workspace-services.mjs';
 
@@ -215,10 +216,13 @@ export function readLogTail(root = ROOT, runId = null, fileKey = 'match', tailLi
     const stat = fs.statSync(target);
     const maxBytes = 192 * 1024;
     const start = Math.max(0, stat.size - maxBytes);
-    const fd = fs.openSync(target, 'r');
     const buf = Buffer.alloc(stat.size - start);
-    fs.readSync(fd, buf, 0, buf.length, start);
-    fs.closeSync(fd);
+    const fd = fs.openSync(target, 'r');
+    try {
+      fs.readSync(fd, buf, 0, buf.length, start);
+    } finally {
+      fs.closeSync(fd);
+    }
     const allLines = buf.toString('utf8').split(/\r?\n/);
     const trimmed = allLines.slice(-linesCount).filter(Boolean);
     return {
@@ -411,6 +415,12 @@ export function buildPendingReport(root = ROOT, pipeline = null, vlmStats = null
   const blocked = [];
   const reviewAll = [];
 
+  const envCutoff = String(process.env.TASK_MONITOR_OLD_RERUN_BEFORE || '').trim();
+  const baseTs = resData.generated_at_utc && Number.isFinite(Date.parse(resData.generated_at_utc))
+    ? Date.parse(resData.generated_at_utc)
+    : Date.now();
+  const oldRerunCutoff = envCutoff || new Date(baseTs - 7 * 86400000).toISOString().slice(0, 10);
+
   for (const rRow of resData.tasks || []) {
     const tid = rRow.task_id;
     const bRow = bsMap.get(tid) || {};
@@ -423,7 +433,7 @@ export function buildPendingReport(root = ROOT, pipeline = null, vlmStats = null
       const item = toItem(tid, st);
       reviewAll.push(item);
       const upd = String(rRow.updated_at_utc || '');
-      if (!upd || upd < '2026-11-29') {
+      if (!upd || upd < oldRerunCutoff) {
         oldRerun.push(item);
       }
     }
@@ -693,28 +703,47 @@ export async function startTaskMonitorServer({
 } = {}) {
   const sampler = new TelemetrySampler({ root, enableSystemProbes, sampleIntervalMs });
   sampler.start();
-  let pendingCache = { key: '', data: null };
+  let pendingCache = { key: '', ts: 0, data: null };
   const statSig = p => {
     try { const st = fs.statSync(p); return `${st.mtimeMs}:${st.size}`; } catch { return '0'; }
   };
+  const dirContentSig = dirPath => {
+    try {
+      const entries = fs.readdirSync(dirPath);
+      let maxMtime = 0;
+      let totalSize = 0;
+      let count = 0;
+      for (const name of entries) {
+        if (!name.endsWith('.json')) continue;
+        try {
+          const st = fs.statSync(path.join(dirPath, name));
+          count += 1;
+          totalSize += st.size;
+          if (st.mtimeMs > maxMtime) maxMtime = st.mtimeMs;
+        } catch { /* ignore */ }
+      }
+      return `${count}:${maxMtime}:${totalSize}`;
+    } catch { return '0'; }
+  };
   const getPendingCached = pipe => {
     const runId = pipe?.run_id || '';
+    const nowMs = Date.now();
     const key = [
       runId,
       statSig(path.join(root, 'runs', 'twitter-match-current', 'results.json')),
       statSig(path.join(root, 'runs', 'twitter-match-current', 'batch-state.json')),
       runId ? statSig(path.join(root, 'runs', runId, 'run-state.json')) : '0',
-      statSig(path.join(root, 'data', 'twitter-match', 'labels')),
+      dirContentSig(path.join(root, 'data', 'twitter-match', 'labels')),
     ].join('|');
-    if (pendingCache.key === key && pendingCache.data) return pendingCache.data;
+    if (pendingCache.key === key && pendingCache.data && (nowMs - pendingCache.ts) < 5000) return pendingCache.data;
     const data = buildPendingReport(root, pipe, sampler.vlmStats);
-    pendingCache = { key, data };
+    pendingCache = { key, ts: nowMs, data };
     return data;
   };
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
-    if (handleUiPrefsRequest(root, req, res, url.pathname)) return;
+    if (handleUiPrefsRequest(root, req, res, url.pathname, { port: server.address()?.port || port })) return;
     if (req.method === 'GET' && (url.pathname === '/favicon.ico' || url.pathname.startsWith('/shared/'))) {
       if (serveSharedAsset(root, url.pathname, res)) return;
     }
@@ -737,7 +766,7 @@ export async function startTaskMonitorServer({
       const historyOut = since
         ? sampler.history.filter(pt => pt?.ts && pt.ts > since)
         : sampler.history;
-      return json(res, 200, {
+      return sendJsonCompressed(req, res, 200, {
         ok: true,
         now_utc: new Date().toISOString(),
         latest: sampler.history[sampler.history.length - 1] || null,

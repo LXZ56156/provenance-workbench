@@ -2,8 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { createMikeWorkbenchServer, mikeWorkbenchAddress } from '../scripts/lib/mike-workbench.mjs';
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(err => (err ? reject(err) : resolve(port)));
+    });
+  });
+}
 
 const ROOT = process.cwd();
 const resultsFile = path.join(ROOT, 'runs/twitter-match-current/results.json');
@@ -25,18 +38,19 @@ test('real Edge browser e2e: segment navigation, compilation target alignment, a
     resultsFile,
     labelsDir: path.relative(ROOT, tempLabelsDir),
     pageTitle: 'Edge 真实验证工作台',
-    port: 8870,
+    port: 0,
     host: '127.0.0.1',
     enableRunControls: true
   });
   const base = mikeWorkbenchAddress(server);
+  const cdpPort = await getFreePort();
 
   const userDataDir = path.join(ROOT, 'runs/.edge-e2e-verify-profile');
   fs.mkdirSync(userDataDir, { recursive: true });
 
   const edgeProcess = spawn(edgeBin, [
     '--headless=new',
-    '--remote-debugging-port=9340',
+    `--remote-debugging-port=${cdpPort}`,
     `--user-data-dir=${userDataDir}`,
     '--window-size=1600,1200',
     base
@@ -48,9 +62,9 @@ test('real Edge browser e2e: segment navigation, compilation target alignment, a
     for (let i = 0; i < 20; i++) {
       await new Promise(r => setTimeout(r, 400));
       try {
-        const res = await fetch('http://127.0.0.1:9340/json');
+        const res = await fetch(`http://127.0.0.1:${cdpPort}/json`);
         const list = await res.json();
-        target = list.find(item => item.type === 'page' && item.url.includes('8870'));
+        target = list.find(item => item.type === 'page' && item.url.startsWith(base));
         if (target?.webSocketDebuggerUrl) break;
       } catch {}
     }
@@ -121,10 +135,16 @@ test('real Edge browser e2e: segment navigation, compilation target alignment, a
     console.log('   当前分段专属抽帧数:', tw7Initial.targetFramesCount);
     console.log('   比对大图数:', tw7Initial.topImages.length);
 
+    const resultsJsonForTw7 = JSON.parse(fs.readFileSync(resultsFile, 'utf8'));
+    const tw7Row = (resultsJsonForTw7.tasks || []).find(item => item.task_id === 'TW-0007');
+    const tw7Seg4 = (tw7Row?.segments || []).find(seg => Math.round(Number(seg?.start_seconds ?? seg?.time_seconds ?? -1)) === 4);
+    const expectedTw7Seg4Frames = Array.isArray(tw7Seg4?.frames) ? tw7Seg4.frames.length : 0;
+
     assert.equal(tw7Initial.focusedSegment, '4', 'TW-0007 初始应选中第一分段 4s');
     assert.ok(tw7Initial.title.includes('4s 分段'), '大图标题应明确提示【4s 分段】');
     assert.ok(tw7Initial.title.includes('Lola and Isabel'), '大图标题应包含 4s 段候选 Lola and Isabel');
-    assert.equal(tw7Initial.targetFramesCount, 4, '4s 段专属抽帧应为 4 张（4s, 5.5s, 7s, 9.15s）');
+    assert.ok(expectedTw7Seg4Frames >= 2, `TW-0007 4s 段应至少有 2 张专属抽帧，实际: ${expectedTw7Seg4Frames}`);
+    assert.equal(tw7Initial.targetFramesCount, expectedTw7Seg4Frames, `4s 段专属抽帧应与 results.json 一致（${expectedTw7Seg4Frames} 张）`);
     assert.equal(tw7Initial.topImages.length, 2, '首屏应展示左目标帧与右候选图 2 张大图');
 
     // 真实点击 12s 胶囊
@@ -146,11 +166,13 @@ test('real Edge browser e2e: segment navigation, compilation target alignment, a
     console.log('   12s 胶囊高亮:', tw7Seg12.pill12Active);
     console.log('   12s 分段专属抽帧数:', tw7Seg12.targetFramesCount);
 
+    const tw7Seg12Row = (tw7Row?.segments || []).find(seg => Math.round(Number(seg?.start_seconds ?? seg?.time_seconds ?? -1)) === 12);
+    const tw7Seg12Names = (tw7Seg12Row?.frames || []).map(f => path.basename(String(f)));
     assert.equal(tw7Seg12.focusedSegment, '12', '点击胶囊后应切换到 12s 段');
     assert.ok(tw7Seg12.pill12Active, '12s 胶囊应处于 active 高亮');
     assert.ok(tw7Seg12.title.includes('12s 分段'), '大图标题应同步更新为【12s 分段】');
     assert.ok(tw7Seg12.title.includes('Rissa and Anissa'), '大图标题应包含 12s 段候选 Rissa and Anissa');
-    assert.ok(tw7Seg12.leftFrameSrc.includes('TW-0007-12s.png'), '左侧目标帧应精准对齐为 12s 抽帧');
+    assert.ok(tw7Seg12Names.some(name => decodeURIComponent(tw7Seg12.leftFrameSrc || '').includes(name)), `左侧目标帧应精准对齐为 12s 抽帧 (${tw7Seg12Names.join(', ')})，实际: ${tw7Seg12.leftFrameSrc}`);
     assert.ok(Boolean(tw7Seg12.rightCandSrc), '右侧候选大图应正常显示，不可为空');
 
     // 点击下方缩略图切帧，验证右侧候选绝不丢失

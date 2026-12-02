@@ -213,7 +213,39 @@ input[type="search"]:focus, input[type="text"]:focus, input[type="number"]:focus
 .btn.small { height: 28px; padding: 0 10px; font-size: 11.5px; border-radius: 7px; }
 
 /* Tables */
-.table-wrap { background: var(--panel); border: 1px solid var(--line-soft); border-radius: var(--radius); overflow: auto; box-shadow: var(--inset-hi); }
+.table-wrap { background: var(--panel); border: 1px solid var(--line-soft); border-radius: var(--radius); overflow-x: auto; overflow-y: auto; max-width: 100%; box-shadow: var(--inset-hi); }
+.dm-browse-table { table-layout: fixed; width: 100%; }
+.dm-browse-table th.col-chk, .dm-browse-table td:first-child { width: 38px; padding-left: 10px; padding-right: 6px; }
+.dm-browse-table th.col-size { width: 100px; }
+.dm-browse-table th.col-qual { width: 78px; }
+.dm-browse-table th.col-status { width: 240px; }
+.dm-browse-table th.col-act { width: 82px; text-align: right; }
+.dm-browse-table td:last-child { text-align: right; white-space: nowrap; }
+.dm-browse-table td:nth-child(2) { overflow: hidden; }
+.dm-browse-table .file-name-cell { min-width: 0; overflow: hidden; }
+.dm-browse-table .file-name-cell b,
+.dm-browse-table .folder-link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-browse-table td:nth-child(2) .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-browse-table a.v7-link-pill { max-width: 100%; }
+@media (max-width: 1320px) {
+  .dm-browse-layout { grid-template-columns: 196px minmax(0, 1fr); gap: 10px; }
+  .dm-browse-table th, .dm-browse-table td { padding: 8px 9px; }
+  .dm-browse-table th.col-chk, .dm-browse-table td:first-child { width: 32px; padding-left: 8px; padding-right: 4px; }
+  .dm-browse-table th.col-size { width: 84px; }
+  .dm-browse-table th.col-qual { width: 66px; }
+  .dm-browse-table th.col-status { width: 184px; }
+  .dm-browse-table th.col-act { width: 72px; }
+  .dm-browse-table .btn.small { padding: 0 7px; font-size: 11px; }
+}
+@media (max-width: 1040px) {
+  .dm-browse-layout { grid-template-columns: minmax(0, 1fr); }
+  .dm-folder-tree { position: static; max-height: 220px; }
+  .dm-browse-table th, .dm-browse-table td { padding: 7px 6px; }
+  .dm-browse-table th.col-size { width: 76px; }
+  .dm-browse-table th.col-qual { width: 60px; }
+  .dm-browse-table th.col-status { width: 158px; }
+  .dm-browse-table th.col-act { width: 64px; }
+}
 .table-head-bar { padding: 12px 16px; border-bottom: 1px solid var(--line-soft); background: var(--surface-2); }
 .table-head-bar h3 { margin: 0; font-size: 13px; font-weight: 650; letter-spacing: -.01em; }
 .org-name { min-width: 260px; width: 100%; }
@@ -472,9 +504,24 @@ tbody tr.insp-active td { background: color-mix(in srgb, var(--accent) 10%, tran
 .ops-log-tools select, .ops-log-tools input { height: 28px; font-size: 12px; padding: 0 8px; }
 tr.ops-row-anomaly td { background: color-mix(in srgb, var(--bad) 9%, transparent); }
 
-@media (max-width: 980px) {
+@media (max-width: 1320px) {
+  .dm-browse-layout { grid-template-columns: 196px minmax(0, 1fr); gap: 10px; }
+  .dm-browse-table th, .dm-browse-table td { padding: 8px 8px; }
+  .dm-browse-table th.col-chk, .dm-browse-table td:first-child { width: 32px; padding-left: 8px; padding-right: 4px; }
+  .dm-browse-table th.col-size { width: 82px; }
+  .dm-browse-table th.col-qual { width: 64px; }
+  .dm-browse-table th.col-status { width: 180px; }
+  .dm-browse-table th.col-act { width: 70px; }
+  .dm-browse-table .btn.small { padding: 0 7px; font-size: 11px; }
+}
+@media (max-width: 1040px) {
   .dm-browse-layout { grid-template-columns: minmax(0, 1fr); }
-  .dm-folder-tree { position: static; max-height: 240px; }
+  .dm-folder-tree { position: static; max-height: 220px; }
+  .dm-browse-table th, .dm-browse-table td { padding: 7px 6px; }
+  .dm-browse-table th.col-size { width: 74px; }
+  .dm-browse-table th.col-qual { width: 58px; }
+  .dm-browse-table th.col-status { width: 152px; }
+  .dm-browse-table th.col-act { width: 62px; }
 }
 
 /* V11.1 Folder Tree Depth-3 & Manual Expand Toggle + Unchecked Conflict Soft Hint */

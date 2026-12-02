@@ -115,16 +115,16 @@
         <div id="dmFolderTreeList" class="dm-tree-list"><div class="muted" style="padding:10px;font-size:12px">加载目录树…</div></div>
       </aside>
       <div class="dm-browse-main">
-        <div class="table-wrap">
-          <table>
+        <div class="table-wrap dm-browse-table-wrap">
+          <table class="dm-browse-table">
             <thead>
               <tr>
-                <th style="width:38px"><input id="selectAllBrowse" type="checkbox" title="全选本页（支持 Shift 区间连选）"></th>
-                <th class="sortable" data-sort-field="name">文件名 / 路径 ⇅</th>
-                <th class="sortable" data-sort-field="size" style="width:110px">大小 ⇅</th>
-                <th class="sortable" data-sort-field="height" style="width:90px">画质 ⇅</th>
-                <th style="width:270px">状态与片库关联</th>
-                <th style="width:92px">操作</th>
+                <th class="col-chk"><input id="selectAllBrowse" type="checkbox" title="全选本页（支持 Shift 区间连选）"></th>
+                <th class="sortable col-name" data-sort-field="name">文件名 / 路径 ⇅</th>
+                <th class="sortable col-size" data-sort-field="size">大小 ⇅</th>
+                <th class="sortable col-qual" data-sort-field="height">画质 ⇅</th>
+                <th class="col-status">状态与片库关联</th>
+                <th class="col-act">操作</th>
               </tr>
             </thead>
             <tbody id="browseBody"></tbody>

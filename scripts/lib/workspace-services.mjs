@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import { rotateLogIfNeeded, writeJsonAtomic } from './fs-atomic.mjs';
 import { inspectListeningPort, isOwnedProcess, killProcessTreeAsync } from './process-watchdog.mjs';
 
@@ -219,7 +220,53 @@ export function writeUiPrefs(root, patch = {}) {
   return next;
 }
 
-export function handleUiPrefsRequest(root, req, res, pathname) {
+export function sendJsonCompressed(req, res, status, payload, { minGzipBytes = 16384, cacheControl = 'no-store' } = {}) {
+  const raw = Buffer.from(JSON.stringify(payload), 'utf8');
+  const acceptsGzip = /\bgzip\b/i.test(String(req?.headers?.['accept-encoding'] || ''));
+  if (acceptsGzip && raw.length >= minGzipBytes) {
+    const gz = zlib.gzipSync(raw, { level: 6 });
+    res.writeHead(status, {
+      'content-type': 'application/json; charset=utf-8',
+      'content-encoding': 'gzip',
+      'content-length': String(gz.length),
+      vary: 'Accept-Encoding',
+      'cache-control': cacheControl,
+    });
+    res.end(gz);
+    return;
+  }
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': String(raw.length),
+    vary: 'Accept-Encoding',
+    'cache-control': cacheControl,
+  });
+  res.end(raw);
+}
+
+export function isLoopbackSameOriginWrite(req, { port = null } = {}) {
+  const host = String(req?.headers?.host || '').trim();
+  if (host && !/^((127\.0\.0\.1|localhost|\[::1\])(:\d+)?)$/i.test(host)) return false;
+  const hostPortMatch = /:(\d+)$/.exec(host);
+  const expectedPort = port || (hostPortMatch ? Number(hostPortMatch[1]) : null);
+  const origin = req?.headers?.origin;
+  if (origin) {
+    try {
+      const u = new URL(origin);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+      const h = u.hostname.toLowerCase();
+      if (h !== '127.0.0.1' && h !== 'localhost' && h !== '::1' && h !== '[::1]') return false;
+      if (expectedPort && u.port && Number(u.port) !== Number(expectedPort)) return false;
+    } catch {
+      return false;
+    }
+  }
+  const site = String(req?.headers?.['sec-fetch-site'] || '').trim().toLowerCase();
+  if (site && site !== 'same-origin' && site !== 'none') return false;
+  return true;
+}
+
+export function handleUiPrefsRequest(root, req, res, pathname, options = {}) {
   if (pathname !== '/api/ui-prefs') return false;
   if (req.method === 'GET') {
     const prefs = readUiPrefs(root);
@@ -228,6 +275,14 @@ export function handleUiPrefsRequest(root, req, res, pathname) {
     return true;
   }
   if (req.method === 'POST') {
+    const allowedByHook = typeof options?.localWriteAllowed === 'function'
+      ? Boolean(options.localWriteAllowed(req))
+      : true;
+    if (!allowedByHook || !isLoopbackSameOriginWrite(req, { port: options?.port ?? null })) {
+      res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ ok: false, error: 'local same-origin request required' }));
+      return true;
+    }
     let body = '';
     req.setEncoding('utf8');
     req.on('data', chunk => {
@@ -253,6 +308,13 @@ export function resolvePythonExecutable({ requiredModules = [] } = {}) {
   if (cachedPythonByKey.has(cacheKey)) return cachedPythonByKey.get(cacheKey);
   const candidates = [];
   if (process.env.PYTHON) candidates.push(process.env.PYTHON);
+  if (process.env.VISION_PYTHON) candidates.push(process.env.VISION_PYTHON);
+  const venvPython = path.join(
+    PROJECT_ROOT,
+    '.venv-vision',
+    process.platform === 'win32' ? path.join('Scripts', 'python.exe') : path.join('bin', 'python'),
+  );
+  candidates.push(venvPython);
   if (process.platform === 'win32') {
     const dirsToScan = [
       process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Python') : '',

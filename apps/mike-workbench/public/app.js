@@ -196,26 +196,61 @@ function formatDuration(ms){
   if(minutes)return minutes+'m '+String(seconds).padStart(2,'0')+'s';
   return seconds+'s';
 }
-function stageElapsed(stage){
+function stageElapsed(stage, runStatus){
   if(!stage?.started_at_utc)return '';
   const start=Date.parse(stage.started_at_utc);
-  const end=stage.finished_at_utc?Date.parse(stage.finished_at_utc):Date.now();
+  const isRunning=stage.status==='running'&&(!runStatus||runStatus==='running');
+  const endStr=stage.finished_at_utc||(isRunning?null:stage.updated_at_utc);
+  const end=endStr?Date.parse(endStr):(isRunning?Date.now():start);
   if(!Number.isFinite(start)||!Number.isFinite(end))return '';
-  return formatDuration(end-start);
+  return formatDuration(Math.max(0,end-start));
 }
 function stagePercent(name,stage){
   if(!stage)return 0;
   if(name==='frames'&&stage.selected!=null){
     const selected=Number(stage.selected||0);return selected?Math.min(100,Math.round(Number(stage.prepared||0)/selected*100)):(stage.status==='complete'?100:0);
   }
-  if(name==='match'&&stage.batch_state?.progress!=null)return Number(stage.batch_state.progress||0);
+  if(name==='match'&&stage.batch_state?.progress!=null)return Math.max(0,Math.min(100,Number(stage.batch_state.progress||0)));
   if(name==='image_search'&&stage.tasks_selected!=null){
     const selected=Number(stage.tasks_selected||0);return selected?Math.min(100,Math.round(Number(stage.tasks_complete||0)/selected*100)):(stage.status==='complete'?100:0);
   }
-  if(stage.progress!=null)return Number(stage.progress||0);
+  if(stage.progress!=null&&stage.progress!=='')return Math.max(0,Math.min(100,Number(stage.progress||0)));
   if(['complete','dry_run','complete_no_eligible'].includes(stage.status))return 100;
-  if(['error','blocked','paused'].includes(stage.status))return 100;
+  if(['error','blocked','paused','interrupted'].includes(stage.status))return 0;
   return stage.status==='running'?5:0;
+}
+function computeRunSummary(rs, bs){
+  const stageNames=['scan','ingest','frames','match','image_search','leads','segments'];
+  const status=String(rs?.status||'');
+  const statusText={running:'运行中',complete:'已完成',paused:'已暂停',interrupted:'已中断（可点继续）',error:'错误'}[status]||status;
+  const targetTasks=Array.isArray(rs?.target_tasks)?rs.target_tasks:[];
+  const rerunMode=targetTasks.length>0;
+  const activeStageNames=rerunMode?['frames','match','image_search','leads','segments']:stageNames;
+  const runningStage=status==='running'?activeStageNames.find(name=>rs?.stages?.[name]?.status==='running'):null;
+  const completedCount=activeStageNames.filter(name=>['complete','dry_run','complete_no_eligible'].includes(rs?.stages?.[name]?.status)).length;
+  const stageAvg=Math.round(activeStageNames.reduce((sum,name)=>{
+    const st=rs?.stages?.[name];
+    const effectiveStage=(name==='match'&&st&&!st.batch_state&&bs&&rs?.status==='running')?{...st,batch_state:bs}:st;
+    return sum+stagePercent(name,effectiveStage);
+  },0)/activeStageNames.length)||0;
+  const rawOverall=rs?.overall_pct;
+  const hasExplicitOverall=rawOverall!=null&&rawOverall!==''&&Number.isFinite(Number(rawOverall));
+  const overall=status==='complete'
+    ?100
+    :(hasExplicitOverall&&!(Number(rawOverall)===0&&stageAvg>0)
+      ?Math.max(0,Math.min(100,Math.round(Number(rawOverall))))
+      :stageAvg);
+  const startTimes=[rs?.started_at_utc,...Object.values(rs?.stages||{}).map(s=>s?.started_at_utc)]
+    .map(t=>t?Date.parse(t):NaN).filter(Number.isFinite);
+  const started=startTimes.length?Math.min(...startTimes):NaN;
+  const endCandidates=[rs?.finished_at_utc,rs?.updated_at_utc,
+    ...Object.values(rs?.stages||{}).flatMap(s=>[s?.finished_at_utc,s?.updated_at_utc])]
+    .map(t=>t?Date.parse(t):NaN).filter(Number.isFinite);
+  const ended=rs?.finished_at_utc&&Number.isFinite(Date.parse(rs.finished_at_utc))
+    ?Date.parse(rs.finished_at_utc)
+    :(status==='running'?Date.now():(endCandidates.length?Math.max(...endCandidates):NaN));
+  const elapsed=Number.isFinite(started)&&Number.isFinite(ended)?formatDuration(Math.max(0,ended-started)):'';
+  return { stageNames, status, statusText, targetTasks, rerunMode, activeStageNames, runningStage, completedCount, overall, elapsed };
 }
 const STAGE_LABELS={scan:'扫描',ingest:'入库',frames:'抽帧',match:'匹配',image_search:'图搜',leads:'线索',segments:'分段'};
 const STAGE_STATUS_LABELS={pending:'未开始',running:'运行中',complete:'完成',dry_run:'试运行',
@@ -298,28 +333,16 @@ function renderRun(){
     if(stagesSummary)stagesSummary.textContent='阶段进度';
     return;
   }
-  const stageNames=['scan','ingest','frames','match','image_search','leads','segments'];
-  const status=String(runState.status||'');
+  const summary=computeRunSummary(runState,batchState);
+  const { stageNames, status, statusText, targetTasks, activeStageNames, runningStage, completedCount, overall, elapsed }=summary;
   if(dot)dot.className='status-dot '+(status==='running'?'running':status==='complete'?'complete':status==='error'?'error':(status==='paused'||status==='interrupted')?'paused':'');
-  const statusText={running:'运行中',complete:'已完成',paused:'已暂停',interrupted:'已中断（可点继续）',error:'错误'}[status]||status;
-  const targetTasks=Array.isArray(runState.target_tasks)?runState.target_tasks:[];
   const targetSummary=targetTasks.length>3?(targetTasks.length+' 项 ('+targetTasks.slice(0,2).join(', ')+' 等)'):targetTasks.join(', ');
-  const rerunMode=targetTasks.length>0;
-  const activeStageNames=rerunMode?['frames','match','image_search','leads','segments']:stageNames;
-  const runningStage=status==='running'?activeStageNames.find(name=>runState.stages?.[name]?.status==='running'):null;
-  const completedCount=activeStageNames.filter(name=>['complete','dry_run','complete_no_eligible'].includes(runState.stages?.[name]?.status)).length;
-  const overall=Number.isFinite(Number(runState.overall_pct))
-    ?Number(runState.overall_pct)
-    :(Math.round(activeStageNames.reduce((sum,name)=>sum+stagePercent(name,runState.stages?.[name]),0)/activeStageNames.length)||0);
-  const started=runState.started_at_utc?Date.parse(runState.started_at_utc):NaN;
-  const ended=runState.finished_at_utc?Date.parse(runState.finished_at_utc):(status==='running'?Date.now():(runState.updated_at_utc?Date.parse(runState.updated_at_utc):NaN));
-  const elapsed=Number.isFinite(started)&&Number.isFinite(ended)?formatDuration(Math.max(0,ended-started)):'';
   const image=runState.stages?.image_search;
   const framesText=image&&image.frame_jobs_total!=null?Number(image.frame_jobs_done||0)+'/'+Number(image.frame_jobs_total)+' 帧':'';
   const blockedStages=status==='complete'?stageNames.filter(name=>['blocked','error'].includes(runState.stages?.[name]?.status)).map(name=>STAGE_LABELS[name]):[];
   if(quick)quick.textContent=status==='running'
     ?('● '+(runningStage?STAGE_LABELS[runningStage]:'运行中')+' '+overall+'%'+(framesText?' · '+framesText:'')+(targetTasks[0]?' · '+targetTasks[0]:''))
-    :(statusText+(elapsed?' · '+elapsed:'')+(targetTasks.length?' · '+targetTasks.length+' 项':''));
+    :(statusText+' '+overall+'%'+(elapsed?' · '+elapsed:'')+(targetTasks.length?' · '+targetTasks.length+' 项':''));
   const top='<div class="run-top"><span class="run-pill '+esc(status)+'">'+esc(statusText)+'</span>'+
     '<span class="run-meta">'+esc(runState.run_id||'')+'</span>'+
     (elapsed?'<span class="run-meta">用时 '+esc(elapsed)+'</span>':'')+
@@ -343,7 +366,7 @@ function renderRun(){
     const label=STAGE_LABELS[name]||name;
     const skipped=!stage&&targetTasks.length>0;
     const statusLabel=skipped?'未参与本次重跑':(STAGE_STATUS_LABELS[stageStatus]||stageStatus);
-    const stageTime=stageElapsed(stage);
+    const stageTime=stageElapsed(stage,status);
     const detail=stageDetail(name,stage);
     const showDetail=!skipped&&(stageStatus==='running'||stageStatus==='error'||stageStatus==='blocked'||stageStatus==='paused')&&detail!==statusLabel;
     return '<div class="stage-card '+esc(stageStatus)+(skipped?' skipped':'')+'" title="'+esc(label+' · '+statusLabel+(detail&&detail!==statusLabel?' · '+detail:''))+'">'+

@@ -24,6 +24,18 @@ const PORT = Number(process.argv.includes('--port') ? process.argv[process.argv.
 const HOST = '127.0.0.1';
 const ALLOWED_PORTS = new Set([8790, 8791, 8792, 8793]);
 
+function resolveUpstreamPort(logicalPort) {
+  const raw = process.env.STUDIO_PORT_MAP;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      const mapped = Number(parsed?.[String(logicalPort)]);
+      if (Number.isInteger(mapped) && mapped > 0 && mapped <= 65535) return mapped;
+    } catch { /* ignore invalid STUDIO_PORT_MAP */ }
+  }
+  return logicalPort;
+}
+
 const STATIC_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -82,77 +94,102 @@ function serveShellStatic(pathname, res) {
 }
 
 export function proxyRequest(req, res, targetPort, restPath) {
-  const headers = { ...req.headers, host: `127.0.0.1:${targetPort}` };
+  const upstreamPort = resolveUpstreamPort(targetPort);
+  const headers = { ...req.headers, host: `127.0.0.1:${upstreamPort}` };
   // Only strip accept-encoding for non-API requests (HTML needs in-flight script injection)
   if (!String(restPath || '').startsWith('/api/')) {
     delete headers['accept-encoding'];
   }
   if (headers.origin) {
-    headers.origin = `http://127.0.0.1:${targetPort}`;
+    headers.origin = `http://127.0.0.1:${upstreamPort}`;
   }
   if (headers.referer) {
     headers.referer = String(headers.referer).replace(
       /^https?:\/\/[^/]+(?:\/proxy\/\d+)?/,
-      `http://127.0.0.1:${targetPort}`,
+      `http://127.0.0.1:${upstreamPort}`,
     );
   }
   const isSse = String(req.headers.accept || '').includes('text/event-stream');
-  const proxyReq = http.request({
-    hostname: '127.0.0.1',
-    port: targetPort,
-    path: restPath || '/',
-    method: req.method,
-    headers,
-  }, proxyRes => {
-    const ctype = String(proxyRes.headers['content-type'] || '');
-    const isHtml = ctype.includes('text/html');
-    const outHeaders = { ...proxyRes.headers };
-    delete outHeaders['x-frame-options'];
-    delete outHeaders['content-security-policy'];
+  const isApi = String(restPath || '').startsWith('/api/');
+  const canRetryGet = req.method === 'GET' && isApi && !isSse;
+  let activeProxyReq = null;
+  let retryTimer = null;
 
-    if (!isHtml) {
-      res.writeHead(proxyRes.statusCode || 200, outHeaders);
-      proxyRes.pipe(res);
-      return;
-    }
-
-    const chunks = [];
-    proxyRes.on('data', c => chunks.push(c));
-    proxyRes.on('end', () => {
-      let body = Buffer.concat(chunks).toString('utf8');
-      const headInject = `<base href="/proxy/${targetPort}/">\n<script src="/proxy-bridge.js" data-port="${targetPort}"></script>`;
-      body = body.replace(/<head[^>]*>/i, m => `${m}\n${headInject}`);
-      body = body.replace(/(href|src)="\/(shared|style\.css|app\.js|favicon\.ico)/g, `$1="/proxy/${targetPort}/$2`);
-      const buf = Buffer.from(body, 'utf8');
-      delete outHeaders['transfer-encoding'];
-      outHeaders['content-length'] = String(buf.length);
-      res.writeHead(proxyRes.statusCode || 200, outHeaders);
-      res.end(buf);
-    });
-  });
-
-  proxyReq.on('error', () => {
-    if (res.headersSent) return;
-    const isApi = String(restPath || '').startsWith('/api/');
-    if (isApi) {
-      res.writeHead(503, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-      res.end(JSON.stringify({ ok: false, error: 'UPSTREAM_UNAVAILABLE', port: targetPort }));
-      return;
-    }
-    res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(`<!doctype html><meta charset="utf-8"><body style="background:#09090c;color:#f4f4f6;font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center;max-width:440px;padding:24px"><h2 style="margin:0 0 8px">本地服务 ${targetPort} 尚未启动</h2><p style="color:#9898a6;font-size:13px;line-height:1.6;margin:0 0 18px">可点击下方按钮由 8789 壳层后台拉起 ${targetPort}，或运行「双击启动统一工作台.cmd」后刷新。</p><button id="wakeBtn" style="height:36px;padding:0 16px;border-radius:9px;border:0;background:#f4f4f6;color:#0a0a0c;font-weight:600;cursor:pointer">唤醒 ${targetPort} 并重试</button><p id="wakeMsg" style="color:#9898a6;font-size:12px;margin-top:12px"></p></div><script>try{if(window.parent&&window.parent!==window){window.parent.postMessage({proto:'studio-v2',type:'frame:error',payload:{port:${targetPort}}},location.origin);}}catch{}document.getElementById('wakeBtn').onclick=async function(){this.disabled=true;const m=document.getElementById('wakeMsg');m.textContent='正在后台拉起服务 ${targetPort}…';try{const r=await fetch('/api/ensure-services',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({targets:[${targetPort}]})}).then(x=>x.json());if(r&&r.services&&r.services[${targetPort}]){location.reload();return;}}catch{}m.textContent='自动唤醒超时，请运行「双击启动统一工作台.cmd」后刷新。';this.disabled=false;};</script></body>`);
-  });
-
-  if (!isSse) {
-    const reqTimeoutMs = String(restPath || '').startsWith('/api/') ? 180000 : 30000;
-    proxyReq.setTimeout(reqTimeoutMs, () => {
-      proxyReq.destroy(new Error('Upstream timeout'));
-    });
-  }
   res.on('close', () => {
-    if (!res.writableEnded) proxyReq.destroy();
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+    if (!res.writableEnded && activeProxyReq) activeProxyReq.destroy();
   });
-  req.pipe(proxyReq);
+
+  const attempt = triesLeft => {
+    if (res.writableEnded || res.destroyed) return;
+    const proxyReq = http.request({
+      hostname: '127.0.0.1',
+      port: upstreamPort,
+      path: restPath || '/',
+      method: req.method,
+      headers,
+    }, proxyRes => {
+      const ctype = String(proxyRes.headers['content-type'] || '');
+      const isHtml = ctype.includes('text/html');
+      const outHeaders = { ...proxyRes.headers };
+      delete outHeaders['x-frame-options'];
+      delete outHeaders['content-security-policy'];
+
+      if (!isHtml) {
+        res.writeHead(proxyRes.statusCode || 200, outHeaders);
+        proxyRes.pipe(res);
+        return;
+      }
+
+      const chunks = [];
+      proxyRes.on('data', c => chunks.push(c));
+      proxyRes.on('end', () => {
+        let body = Buffer.concat(chunks).toString('utf8');
+        const headInject = `<base href="/proxy/${targetPort}/">\n<script src="/proxy-bridge.js" data-port="${targetPort}"></script>`;
+        body = body.replace(/<head[^>]*>/i, m => `${m}\n${headInject}`);
+        body = body.replace(/(href|src)=(["'])\/(shared|style\.css|app\.js|favicon\.ico)/g, `$1=$2/proxy/${targetPort}/$3`);
+        const buf = Buffer.from(body, 'utf8');
+        delete outHeaders['transfer-encoding'];
+        outHeaders['content-length'] = String(buf.length);
+        res.writeHead(proxyRes.statusCode || 200, outHeaders);
+        res.end(buf);
+      });
+    });
+    activeProxyReq = proxyReq;
+
+    proxyReq.on('error', () => {
+      if (res.headersSent || res.writableEnded || res.destroyed) return;
+      if (triesLeft > 0) {
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          attempt(triesLeft - 1);
+        }, 150);
+        retryTimer.unref?.();
+        return;
+      }
+      if (isApi) {
+        res.writeHead(503, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(JSON.stringify({ ok: false, error: 'UPSTREAM_UNAVAILABLE', port: targetPort }));
+        return;
+      }
+      res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(`<!doctype html><meta charset="utf-8"><body style="background:#09090c;color:#f4f4f6;font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center;max-width:440px;padding:24px"><h2 style="margin:0 0 8px">本地服务 ${targetPort} 尚未启动</h2><p style="color:#9898a6;font-size:13px;line-height:1.6;margin:0 0 18px">可点击下方按钮由 8789 壳层后台拉起 ${targetPort}，或运行「双击启动统一工作台.cmd」后刷新。</p><button id="wakeBtn" style="height:36px;padding:0 16px;border-radius:9px;border:0;background:#f4f4f6;color:#0a0a0c;font-weight:600;cursor:pointer">唤醒 ${targetPort} 并重试</button><p id="wakeMsg" style="color:#9898a6;font-size:12px;margin-top:12px"></p></div><script>try{if(window.parent&&window.parent!==window){window.parent.postMessage({proto:'studio-v2',type:'frame:error',payload:{port:${targetPort}}},location.origin);}}catch{}document.getElementById('wakeBtn').onclick=async function(){this.disabled=true;const m=document.getElementById('wakeMsg');m.textContent='正在后台拉起服务 ${targetPort}…';try{const r=await fetch('/api/ensure-services',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({targets:[${targetPort}]})}).then(x=>x.json());if(r&&r.services&&r.services[${targetPort}]){location.reload();return;}}catch{}m.textContent='自动唤醒超时，请运行「双击启动统一工作台.cmd」后刷新。';this.disabled=false;};</script></body>`);
+    });
+
+    if (!isSse) {
+      const reqTimeoutMs = isApi ? 180000 : 30000;
+      proxyReq.setTimeout(reqTimeoutMs, () => {
+        proxyReq.destroy(new Error('Upstream timeout'));
+      });
+    }
+    if (canRetryGet) {
+      proxyReq.end();
+    } else {
+      req.pipe(proxyReq);
+    }
+  };
+
+  attempt(canRetryGet ? 1 : 0);
 }
 
 export function createStudioShellServer({ port = PORT, host = HOST, root = ROOT } = {}) {

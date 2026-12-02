@@ -2599,6 +2599,7 @@ def audit_and_enrich_provenance(
             lbl_data = read_json(lbl_root / f"{tid}.json", None) or {}
             if lbl_data.get("label") == "correct" and not lbl_data.get("pending_label"):
                 user_confirmed = True
+                ent["user_locked"] = True
             elif lbl_data.get("label") in {"wrong", "partial"} and not lbl_data.get("pending_label"):
                 user_rejected_label = True
 

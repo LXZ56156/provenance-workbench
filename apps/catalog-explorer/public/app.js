@@ -1069,7 +1069,16 @@
   function setQuickLookFrame(idx) {
     if (!qlImages.length) return;
     qlIdx = (idx + qlImages.length) % qlImages.length;
-    const im = $('#v12QlImg');
+    let im = $('#v12QlImg');
+    if (!im) {
+      const hero = $('#v12QlHero') || document.querySelector('.v12-ql-hero');
+      if (hero) {
+        im = document.createElement('img');
+        im.id = 'v12QlImg';
+        im.alt = '';
+        hero.prepend(im);
+      }
+    }
     if (im) im.src = qlImages[qlIdx];
     $('#v12QlStrip')?.querySelectorAll('.v12-ql-thumb').forEach((b, i) => b.classList.toggle('active', i === qlIdx));
   }
@@ -1077,6 +1086,8 @@
   function closeQuickLook() {
     const el = $('#v12QuickLook');
     if (el) el.hidden = true;
+    const im = $('#v12QlImg');
+    if (im) { im.removeAttribute('src'); im.remove(); }
     qlSceneId = null;
   }
 
@@ -1790,7 +1801,6 @@
   });
   // Full-screen zoomable gallery lightbox
   const lbEl = $('#galleryLightbox');
-  const lbImg = $('#v7LbImg');
   const lbStrip = $('#v7LbStrip');
   const lbPanel = $('#v7LbPanel');
   let lbItems = [];
@@ -1799,15 +1809,27 @@
   let lbTitleText = '';
   let lbDrag = null;
 
+  function ensureLbImg() {
+    let im = $('#v7LbImg');
+    if (!im && lbPanel) {
+      im = document.createElement('img');
+      im.id = 'v7LbImg';
+      im.alt = '';
+      lbPanel.appendChild(im);
+    }
+    return im;
+  }
   function applyLbZoom() {
-    if (lbImg) lbImg.style.width = `${Math.round(lbZoom * 100)}%`;
+    const im = $('#v7LbImg');
+    if (im) im.style.width = `${Math.round(lbZoom * 100)}%`;
     const zEl = $('#v7LbZoomLabel');
     if (zEl) zEl.textContent = `${Math.round(lbZoom * 100)}%`;
   }
   function renderGalleryLightbox() {
     if (!lbEl || !lbItems.length) return;
     const item = lbItems[lbIdx] || lbItems[0];
-    if (lbImg) lbImg.src = item.src;
+    const im = ensureLbImg();
+    if (im) im.src = item.src;
     const cap = $('#v7LbCaption');
     if (cap) cap.textContent = `${lbTitleText} · ${lbIdx + 1}/${lbItems.length}${item.width ? ` (${item.width}×${item.height || '?'})` : ''}`;
     if (lbStrip) {
@@ -1831,6 +1853,8 @@
   function closeGalleryLightbox() {
     if (!lbEl) return;
     lbEl.hidden = true;
+    const im = $('#v7LbImg');
+    if (im) { im.removeAttribute('src'); im.remove(); }
     lbItems = [];
     lbZoom = 1;
   }

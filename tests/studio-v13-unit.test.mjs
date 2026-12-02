@@ -234,7 +234,7 @@ test('V13.1: workspace-gc protects active DBs/labels and only plans stale artifa
   assert.equal(isProtectedRelativePath('data/drive-state.sqlite-wal'), true);
   assert.equal(isProtectedRelativePath('data/twitter-match/labels/TW-0001.json'), true);
   assert.equal(isProtectedRelativePath('runs/twitter-match-current/results.json'), true);
-  assert.equal(isProtectedRelativePath('project.json'), true);
+  assert.equal(isProtectedRelativePath('state/project.json'), true);
   assert.equal(isProtectedRelativePath('scratch/old-temp.log'), false);
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'v13-1-gc-'));

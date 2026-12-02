@@ -18,7 +18,7 @@ import { resolveCollectionFile, isCloudFolder } from '../../scripts/lib/cloud-co
 import { buildArchiveName, parseName } from '../../scripts/lib/name-parse.mjs';
 import { renameWithRetry, unlinkWithRetry } from '../../scripts/lib/fs-atomic.mjs';
 import { startParentWatchdog } from '../../scripts/lib/process-watchdog.mjs';
-import { checkServicesStatus, ensureWorkspaceServices, handleUiPrefsRequest, resolvePythonExecutable, serveSharedAsset } from '../../scripts/lib/workspace-services.mjs';
+import { checkServicesStatus, ensureWorkspaceServices, handleUiPrefsRequest, resolvePythonExecutable, sendJsonCompressed, serveSharedAsset } from '../../scripts/lib/workspace-services.mjs';
 import {
   DEFAULT_DRIVE_STATE_PATH,
   openDriveState,
@@ -213,7 +213,15 @@ function text(res, status, body, type = 'text/plain; charset=utf-8') {
 }
 
 function cleanFtsToken(value) {
-  return String(value || '').replace(/["'^*:()\[\]{}]/g, ' ').trim();
+  return String(value || '')
+    .replace(/["'^*:()\[\]{}&|+@#\\/!~`?=<>;,]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function formatFtsTerm(token, prefix = false) {
+  const cleaned = cleanFtsToken(token);
+  if (!cleaned) return '';
+  return `"${cleaned}"${prefix ? '*' : ''}`;
 }
 function positiveInt(value, fallback) {
   const number = Number(value);
@@ -234,7 +242,7 @@ function parseQuery(raw) {
     phrases.push(phrase);
     return ' ';
   });
-  const tokens = rest.split(/\s+/).map(cleanFtsToken).filter(Boolean);
+  const rawTokens = rest.split(/\s+/).map(t => t.trim()).filter(Boolean);
   const matchParts = [];
   for (const phrase of phrases) {
     const cleaned = cleanFtsToken(phrase);
@@ -247,16 +255,31 @@ function parseQuery(raw) {
   }
   const positive = [];
   const negative = [];
-  for (const token of tokens) {
-    if (token.startsWith('-') && token.length > 1) negative.push(token.slice(1));
-    else positive.push(token);
+  for (const rawToken of rawTokens) {
+    const isNeg = rawToken.startsWith('-') && rawToken.length > 1;
+    const cleaned = cleanFtsToken(isNeg ? rawToken.slice(1) : rawToken);
+    if (!cleaned) continue;
+    for (const part of cleaned.split(/\s+/).filter(Boolean)) {
+      if (isNeg) negative.push(part);
+      else positive.push(part);
+    }
   }
-  const positiveExpr = positive.map((token, index) => `${token}${index === positive.length - 1 ? '*' : ''}`).join(' AND ');
+  const positiveExpr = positive
+    .map((token, index) => formatFtsTerm(token, index === positive.length - 1))
+    .filter(Boolean)
+    .join(' AND ');
   if (positiveExpr) matchParts.push(`(${positiveExpr})`);
-  for (const token of negative) matchParts.push(`NOT ${token}`);
+  for (const token of negative) {
+    const term = formatFtsTerm(token, false);
+    if (term) matchParts.push(`NOT ${term}`);
+  }
   return {
     match: matchParts.join(' AND '),
     fields,
+    positive,
+    negative,
+    phrases,
+    raw: String(raw || '').trim(),
     hasText: matchParts.length > 0,
   };
 }
@@ -549,8 +572,32 @@ function searchHandler(search) {
       FROM scene_fts JOIN scenes s ON s.id = scene_fts.scene_id
       WHERE ${matchClauses.join(' AND ')}
       ORDER BY ${order} LIMIT ? OFFSET ?`;
-    const result = queryPagedScenes({ countSql, sql, baseParams, page, pageSize, cloudState });
-    return { ...result, page, page_size: pageSize, scope, query: parsed };
+    try {
+      const result = queryPagedScenes({ countSql, sql, baseParams, page, pageSize, cloudState });
+      return { ...result, page, page_size: pageSize, scope, query: parsed };
+    } catch (err) {
+      if (err?.code !== 'ERR_SQLITE_ERROR' && !/fts5/i.test(String(err?.message || ''))) {
+        throw err;
+      }
+      const likeClauses = [...where.clauses];
+      const likeParams = [...params];
+      const likeTerms = [...(parsed.phrases || []), ...(parsed.positive || [])].filter(Boolean);
+      if (!likeTerms.length && parsed.raw) likeTerms.push(parsed.raw);
+      for (const term of likeTerms) {
+        likeClauses.push(`(lower(COALESCE(s.title, '')) LIKE '%' || lower(?) || '%' OR lower(COALESCE(s.description, '')) LIKE '%' || lower(?) || '%' OR lower(COALESCE(s.series, '')) LIKE '%' || lower(?) || '%' OR lower(COALESCE(s.movie_title, '')) LIKE '%' || lower(?) || '%')`);
+        likeParams.push(term, term, term, term);
+      }
+      for (const neg of parsed.negative || []) {
+        likeClauses.push(`NOT (lower(COALESCE(s.title, '')) LIKE '%' || lower(?) || '%' OR lower(COALESCE(s.description, '')) LIKE '%' || lower(?) || '%')`);
+        likeParams.push(neg, neg);
+      }
+      const fbWhere = likeClauses.join(' AND ') || '1=1';
+      const fbCountSql = `SELECT COUNT(*) AS n FROM scenes s WHERE ${fbWhere}`;
+      const fbOrder = orderClause(sort, false);
+      const fbSql = `SELECT ${sceneColumns}, NULL AS snippet FROM scenes s WHERE ${fbWhere} ORDER BY ${fbOrder} LIMIT ? OFFSET ?`;
+      const result = queryPagedScenes({ countSql: fbCountSql, sql: fbSql, baseParams: likeParams, page, pageSize, cloudState });
+      return { ...result, page, page_size: pageSize, scope, query: { ...parsed, fallback: 'like' } };
+    }
   }
   const countSql = `SELECT COUNT(*) AS n FROM scenes s WHERE ${where.clauses.join(' AND ') || '1=1'}`;
   const order = orderClause(sort, false);
@@ -1939,7 +1986,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
     const pathname = decodeURIComponent(url.pathname);
-    if (handleUiPrefsRequest(ROOT, req, res, pathname)) return;
+    if (handleUiPrefsRequest(ROOT, req, res, pathname, { port: server.address()?.port || PORT })) return;
     if (await handlePikPakAuthRoutes(req, res, pathname, { localWriteAllowed })) return;
     if (req.method === 'POST') {
       if (pathname === '/api/cloud/verify') return await verifyHandler(req, res);
@@ -1970,8 +2017,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname === '/app.js') return text(res, 200, fs.readFileSync(path.join(PUBLIC, 'app.js')), 'application/javascript; charset=utf-8');
     if (pathname === '/style.css') return text(res, 200, fs.readFileSync(path.join(PUBLIC, 'style.css')), 'text/css; charset=utf-8');
-    if (pathname === '/api/search') return json(res, 200, searchHandler(url.searchParams));
-    if (pathname === '/api/facets') return json(res, 200, facetsHandler(url.searchParams));
+    if (pathname === '/api/search') return sendJsonCompressed(req, res, 200, searchHandler(url.searchParams));
+    if (pathname === '/api/facets') return sendJsonCompressed(req, res, 200, facetsHandler(url.searchParams));
     if (pathname === '/api/studios') return json(res, 200, studiosHandler());
     if (pathname === '/api/quality') return json(res, 200, qualityHandler());
     if (pathname === '/api/scene') {

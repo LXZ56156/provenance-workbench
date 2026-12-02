@@ -36,7 +36,7 @@ import { handlePikPakAuthRoutes, isAuthError, readCli } from '../../scripts/lib/
 import { buildArchiveName, createNameParser, parseName } from '../../scripts/lib/name-parse.mjs';
 import { runAutopilot, syncLiveCloudTree } from '../../scripts/cloud-autopilot.mjs';
 import { startParentWatchdog } from '../../scripts/lib/process-watchdog.mjs';
-import { checkServicesStatus, ensureWorkspaceServices, handleUiPrefsRequest, serveSharedAsset } from '../../scripts/lib/workspace-services.mjs';
+import { checkServicesStatus, ensureWorkspaceServices, handleUiPrefsRequest, sendJsonCompressed, serveSharedAsset } from '../../scripts/lib/workspace-services.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PUBLIC_DIR = path.join(ROOT, 'apps', 'drive-manager', 'public');
@@ -1098,7 +1098,7 @@ export async function createDriveManagerServer({
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
     const pathname = url.pathname;
-    if (handleUiPrefsRequest(root, req, res, pathname)) return;
+    if (handleUiPrefsRequest(root, req, res, pathname, { port: server.address()?.port || null })) return;
     if (await handlePikPakAuthRoutes(req, res, pathname, { localWriteAllowed })) return;
     if (req.method === 'POST' && (pathname === '/api/sync-folder' || pathname === '/api/organize/execute' || pathname === '/api/dedup/isolate' || pathname === '/api/dedup/isolate-batch' || pathname === '/api/trash/restore' || pathname === '/api/trash/purge')) {
       foldersCache = null;
@@ -1215,7 +1215,7 @@ export async function createDriveManagerServer({
             levelTotals[lv].bytes += b;
           }
         }
-        return json(res, 200, {
+        return sendJsonCompressed(req, res, 200, {
           ok: true,
           total,
           page: safePage,

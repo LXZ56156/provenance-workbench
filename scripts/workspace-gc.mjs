@@ -29,7 +29,7 @@ const PROTECTED_PATTERNS = [
   /^runs\/workspace-logs/i,
   /^runs\/\.workspace-supervisor\.json$/i,
   /^runs\/\.twitter-workbench-run\.lock$/i,
-  /^project\.json$/i,
+  /^state\/project\.json$/i,
 ];
 
 function collectReferencedPrefixes(root) {
