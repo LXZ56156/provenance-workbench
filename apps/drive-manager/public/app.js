@@ -1249,21 +1249,85 @@
       $('#browseSearch')?.focus();
     }
   });
-  const runSyncFolder = () => withBtnBusy($('#syncFolderBtn'), '同步中…', async () => {
+  const refreshAuthPill = async () => {
+    const pill = $('#dmAuthPill');
+    if (!pill) return;
     try {
-      toast('正在调用 pikpak CLI 实时同步…', 'info');
+      const st = await fetch('/api/pikpak-auth/status', { cache: 'no-store' }).then(r => r.json());
+      pill.classList.remove('ok', 'warn', 'bad');
+      if (st?.logged_in) {
+        pill.classList.add('ok');
+        const label = st.name || (st.account ? String(st.account).split('@')[0] : '已登录');
+        pill.textContent = `CLI · ${label}`;
+        pill.title = `PikPak CLI 已登录：${st.account || label}${st.storage?.used ? `（已用 ${st.storage.used} / ${st.storage.total}）` : ''}`;
+      } else if (st?.login_in_progress) {
+        pill.classList.add('warn');
+        pill.textContent = 'CLI 授权中…';
+      } else {
+        pill.classList.add('bad');
+        pill.textContent = 'CLI 未登录';
+        pill.title = '点击打开 PikPak CLI 登录授权弹窗';
+      }
+    } catch {
+      pill.textContent = 'CLI 未知';
+    }
+  };
+  $('#dmAuthPill')?.addEventListener('click', e => {
+    e.stopPropagation();
+    window.PikPakUI?.promptPikPakAuth?.({
+      actionLabel: 'PikPak CLI 会话授权',
+      autoTrigger: false,
+      onAuthed: () => refreshAuthPill(),
+    });
+  });
+  refreshAuthPill();
+
+  const runSyncFolder = () => withBtnBusy($('#syncFolderBtn'), '同步中…', async stopOp => {
+    try {
+      toast('正在调用 pikpak CLI 异步实时同步…', 'info');
       const r = await api('/api/sync-folder', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ prefix: state.prefix }),
+        body: JSON.stringify({ prefix: state.prefix, async: true }),
       });
-      const recMsg = r.reconciledMissing ? `，回收幽灵 ${r.reconciledMissing}` : '';
-      toast(`同步完成：${r.upsertedItems} 个对象${recMsg}`, 'ok');
-      loadOverview(); loadBrowse();
+      if (r.job_id) {
+        let cancelled = false;
+        stopOp?.update({
+          detail: state.prefix ? `正在扫描 ${state.prefix}…` : '正在扫描高变动目录…',
+          onCancel: async () => {
+            if (cancelled) return;
+            cancelled = true;
+            try { await api(`/api/jobs/${encodeURIComponent(r.job_id)}/cancel`, { method: 'POST' }); toast('已发送中止指令…', 'warn'); } catch {}
+          },
+        });
+        while (true) {
+          await new Promise(res => setTimeout(res, 650));
+          const { job } = await api(`/api/jobs/${encodeURIComponent(r.job_id)}`);
+          stopOp?.update({
+            detail: `已扫描 ${job.scanned_folders || 0} 目录 / ${job.upserted_items || 0} 项${job.current_item ? ' · ' + job.current_item : ''}`,
+          });
+          if (job.status !== 'running') {
+            if (job.status === 'error') {
+              const err = new Error(job.errors?.[0]?.error || 'SYNC_FAILED');
+              err.auth_required = Boolean(job.auth_required || /UNAUTHENTICATED|TOKEN_EXPIRED/i.test(err.message));
+              throw err;
+            }
+            const recMsg = job.reconciled_missing ? `，回收幽灵 ${job.reconciled_missing}` : '';
+            toast(job.status === 'cancelled'
+              ? `已中止同步（已处理 ${job.upserted_items || 0} 个对象）`
+              : `同步完成：${job.upserted_items || 0} 个对象${recMsg}`, job.status === 'cancelled' ? 'warn' : 'ok');
+            break;
+          }
+        }
+      } else {
+        const recMsg = r.reconciledMissing ? `，回收幽灵 ${r.reconciledMissing}` : '';
+        toast(`同步完成：${r.upsertedItems} 个对象${recMsg}`, 'ok');
+      }
+      loadOverview(); loadBrowse(); if (typeof loadFolders === 'function') loadFolders();
     } catch (e) {
       if (e?.auth_required && window.PikPakUI?.promptPikPakAuth) {
         window.PikPakUI.promptPikPakAuth({
           actionLabel: state.prefix ? `实时同步目录「${state.prefix}」` : '实时同步当前目录',
-          onAuthed: () => runSyncFolder(),
+          onAuthed: () => { refreshAuthPill(); runSyncFolder(); },
         });
         return;
       }

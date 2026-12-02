@@ -50,7 +50,10 @@
       <div class="kpi-sub">可随时还原或清除</div>
     </div>
     <div class="kpi-card kpi-action" id="kpiCardSync" title="点击同步当前目录">
-      <div class="kpi-label">本地快照状态</div>
+      <div class="kpi-label" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+        <span>快照与 CLI 会话</span>
+        <button type="button" id="dmAuthPill" class="pill dm-auth-pill" title="查看或重新登录 PikPak CLI 会话">CLI 检测中…</button>
+      </div>
       <div class="kpi-value kpi-value-sm"><span id="snapshotPill" class="pill" title="本地云盘快照更新时间">快照：-</span></div>
       <div class="kpi-sub" id="kpiSnapHint">支持按目录实时增量同步</div>
     </div>

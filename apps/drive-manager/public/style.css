@@ -54,6 +54,18 @@ button, input, select { font: inherit; color: inherit; }
   color: var(--muted); font-size: 11.5px; white-space: nowrap;
 }
 .pill.warn { background: var(--warn-soft); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 36%, var(--line)); }
+.pill.ok { background: var(--ok-soft); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 36%, var(--line)); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 38%, var(--line)); }
+.dm-auth-pill { cursor: pointer; font-size: 10.5px; padding: 1px 8px; text-transform: none; letter-spacing: 0; font-weight: 600; }
+
+@media (max-width: 1320px) {
+  .tab { padding: 0 8px; gap: 4px; font-size: 11.5px; }
+  .tab .v8-ico { display: none; }
+}
+@media (max-width: 1040px) {
+  .tab { padding: 0 6px; font-size: 11px; }
+  .container { padding: 14px 12px 60px; }
+}
 
 /* Toolbar & Filters */
 .toolbar {

@@ -504,13 +504,64 @@ export async function createDriveManagerServer({
     const prefix = String(body?.prefix || '').replace(/^\/+|\/+$/g, '');
     const b = getBackend();
     const now = new Date().toISOString();
+    const targetNames = prefix ? new Set([prefix.split('/')[0]]) : undefined;
+
+    if (body?.async === true) {
+      const job = createJob('sync_folder', 0);
+      job.scanned_folders = 0;
+      job.upserted_items = 0;
+      job.reconciled_missing = 0;
+      job.logs = [];
+      withSerialWrite(async () => {
+        const syncRes = await syncLiveCloudTree(b, driveDb, {
+          mode: 'delta',
+          ...(targetNames ? { targetNames } : {}),
+          now,
+          shouldCancel: () => Boolean(job.cancelled),
+          onProgress: ({ scannedFolders, upsertedItems, currentPath }) => {
+            job.scanned_folders = scannedFolders;
+            job.upserted_items = upsertedItems;
+            job.current_item = currentPath || prefix || '/';
+            if (currentPath) {
+              job.logs.push(`扫描目录 (${scannedFolders}): ${currentPath} · 累计 ${upsertedItems} 项`);
+              if (job.logs.length > 40) job.logs.splice(0, job.logs.length - 40);
+            }
+          },
+        });
+        job.scanned_folders = syncRes.scannedFolders || job.scanned_folders;
+        job.upserted_items = syncRes.upsertedItems || job.upserted_items;
+        job.reconciled_missing = syncRes.reconciledMissing || 0;
+        if (!syncRes.cancelled) {
+          appendOpsLog(driveDb, {
+            source: 'drive-manager:8792',
+            action: 'sync_folder',
+            fileId: prefix || '',
+            after: syncRes,
+            readbackOk: true,
+            now: new Date().toISOString(),
+          });
+        }
+        foldersCache = null;
+        job.status = syncRes.cancelled ? 'cancelled' : 'done';
+        job.finished_at = new Date().toISOString();
+      }).catch(err => {
+        foldersCache = null;
+        const msg = String(err?.code || err?.message || err);
+        job.status = 'error';
+        job.auth_required = isAuthError(err);
+        job.errors.push({ id: 'sync', error: msg });
+        job.finished_at = new Date().toISOString();
+      });
+      return json(res, 202, { ok: true, async: true, job_id: job.id, job });
+    }
+
     try {
-      const targetNames = prefix ? new Set([prefix.split('/')[0]]) : undefined;
       const syncRes = await withSerialWrite(() => syncLiveCloudTree(b, driveDb, {
         mode: prefix ? 'delta' : 'delta',
         ...(targetNames ? { targetNames } : {}),
         now,
       }));
+      foldersCache = null;
       appendOpsLog(driveDb, {
         source: 'drive-manager:8792',
         action: 'sync_folder',
@@ -709,13 +760,16 @@ export async function createDriveManagerServer({
           job.completed += 1;
         }
         if (isolatedFiles > 0) setMeta(driveDb, 'cloud_links_updated_at', new Date().toISOString());
+        foldersCache = null;
         job.current_item = '';
         job.isolated_groups = job.succeeded;
         job.isolated_files = isolatedFiles;
         job.status = job.cancelled ? 'cancelled' : (job.failed > 0 ? 'partial' : 'done');
         job.finished_at = new Date().toISOString();
       }).catch(err => {
+        foldersCache = null;
         job.status = 'error';
+        job.auth_required = isAuthError(err);
         job.errors.push({ id: 'job', error: String(err?.message || err) });
         job.finished_at = new Date().toISOString();
       });
@@ -878,11 +932,14 @@ export async function createDriveManagerServer({
           job.completed += 1;
         }
         if (job.succeeded > 0) setMeta(driveDb, 'cloud_links_updated_at', new Date().toISOString());
+        foldersCache = null;
         job.current_item = '';
         job.status = job.cancelled ? 'cancelled' : (job.failed > 0 ? 'partial' : 'done');
         job.finished_at = new Date().toISOString();
       }).catch(err => {
+        foldersCache = null;
         job.status = 'error';
+        job.auth_required = isAuthError(err);
         job.errors.push({ id: 'job', error: String(err?.message || err) });
         job.finished_at = new Date().toISOString();
       });
@@ -1300,6 +1357,12 @@ export async function createDriveManagerServer({
 
       return fail(res, 405, 'Method not allowed');
     } catch (error) {
+      if (isAuthError(error)) {
+        return fail(res, 401, error.code || 'UNAUTHENTICATED', {
+          auth_required: true,
+          hint: 'PikPak CLI 未登录或会话已过期，请在浏览器或通过设备码完成授权后重试。',
+        });
+      }
       return fail(res, 500, String(error?.message || error || 'INTERNAL_ERROR'));
     }
   });

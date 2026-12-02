@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openCatalogDb } from './catalog-db.mjs';
 import { loadSceneCloudMap, openDriveState } from './drive-state.mjs';
+import { writeJsonAtomic as writeJsonAtomicSafe } from './fs-atomic.mjs';
 import { handlePikPakAuthRoutes, isAuthError, readCli } from './pikpak-cli.mjs';
 import { clearSceneFeedback, feedbackForTask, recordLabelFeedback } from './search-feedback.mjs';
 import { checkServicesStatus, ensureWorkspaceServices, handleUiPrefsRequest, serveSharedAsset } from './workspace-services.mjs';
@@ -458,10 +459,7 @@ function json(response, status, value) {
   response.end(JSON.stringify(value));
 }
 function writeJsonAtomic(file, value) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temporary = `${file}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
-  fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`);
-  fs.renameSync(temporary, file);
+  writeJsonAtomicSafe(file, value, 2);
 }
 function readBody(request, limit = 1024 * 1024) {
   return new Promise((resolve, reject) => {

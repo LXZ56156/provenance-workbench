@@ -16,6 +16,7 @@ import { searchScene, femaleActors, mapCollectionTarget, rankOptimalSource } fro
 import { createDownloadsBackend, ensureDownloadFolder } from '../../scripts/lib/pikpak-downloads.mjs';
 import { resolveCollectionFile, isCloudFolder } from '../../scripts/lib/cloud-collection.mjs';
 import { buildArchiveName, parseName } from '../../scripts/lib/name-parse.mjs';
+import { renameWithRetry, unlinkWithRetry } from '../../scripts/lib/fs-atomic.mjs';
 import { startParentWatchdog } from '../../scripts/lib/process-watchdog.mjs';
 import { checkServicesStatus, ensureWorkspaceServices, handleUiPrefsRequest, resolvePythonExecutable, serveSharedAsset } from '../../scripts/lib/workspace-services.mjs';
 import {
@@ -350,12 +351,26 @@ function reloadExplorerDb() {
     }
     try { db?.close(); } catch { /* ignore */ }
     db = null;
+    const backupPath = `${EXPLORER}.bak-swap`;
+    let backedUp = false;
     try {
-      fs.rmSync(EXPLORER, { force: true });
-      fs.renameSync(stagedPath, EXPLORER);
-      for (const suffix of ['-wal', '-shm', '-journal']) {
-        fs.rmSync(`${EXPLORER}${suffix}`, { force: true });
+      if (fs.existsSync(EXPLORER)) {
+        try { unlinkWithRetry(backupPath); } catch { /* ignore */ }
+        renameWithRetry(EXPLORER, backupPath);
+        backedUp = true;
       }
+      renameWithRetry(stagedPath, EXPLORER);
+      for (const suffix of ['-wal', '-shm', '-journal']) {
+        try { unlinkWithRetry(`${EXPLORER}${suffix}`); } catch { /* ignore */ }
+      }
+      if (backedUp) {
+        try { unlinkWithRetry(backupPath); } catch { /* ignore */ }
+      }
+    } catch (swapErr) {
+      if (backedUp && !fs.existsSync(EXPLORER) && fs.existsSync(backupPath)) {
+        try { renameWithRetry(backupPath, EXPLORER); } catch { /* ignore */ }
+      }
+      throw swapErr;
     } finally {
       db = openExplorerDbHandle();
       eqSummaryByScene = buildEqSummaryMap(db);
@@ -748,6 +763,7 @@ function mediaHandler(res, search) {
 }
 
 function cloudStatusHandler(search) {
+  ensureFreshCloudLinks();
   const raw = String(search.get('ids') || '').trim();
   if (!raw) return { items: [] };
   const ids = [...new Set(raw.split(',').map(value => value.trim()).filter(Boolean))];
@@ -1508,6 +1524,9 @@ async function cloudAddHandler(req, res) {
     cloudDb?.prepare("INSERT INTO meta (key, value) VALUES ('download_folder_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
       .run(folderId);
   } catch (error) {
+    if (isAuthError(error)) {
+      return json(res, 401, { ok: false, error: error.code || 'UNAUTHENTICATED', auth_required: true });
+    }
     return json(res, 502, { error: 'FOLDER_UNAVAILABLE', detail: error.code || null });
   }
 
@@ -1521,6 +1540,9 @@ async function cloudAddHandler(req, res) {
   try {
     created = await downloads.taskAdd(candidate.magnet, folderId);
   } catch (error) {
+    if (isAuthError(error)) {
+      return json(res, 401, { ok: false, error: error.code || 'UNAUTHENTICATED', auth_required: true });
+    }
     return json(res, 502, { error: 'TASK_ADD_FAILED', detail: error.code || null });
   }
   const taskId = created?.id || created?.task?.id || created?.task_id;
@@ -1653,20 +1675,50 @@ async function cloudPlayHandler(req, res) {
 const syncState = {
   status: 'idle',
   stage: '',
+  pct: 0,
+  detail: '',
+  logs: [],
+  heartbeat_at: null,
   started_at: null,
   finished_at: null,
   last_result: null,
   error: null,
 };
 
-function spawnAsync(command, args, { cwd = ROOT, env = process.env } = {}) {
+function pushSyncLog(line) {
+  const s = String(line || '').trim();
+  if (!s) return;
+  syncState.logs.push(s.slice(0, 240));
+  if (syncState.logs.length > 60) syncState.logs.splice(0, syncState.logs.length - 60);
+  syncState.heartbeat_at = new Date().toISOString();
+}
+
+function spawnAsync(command, args, { cwd = ROOT, env = process.env, onLine = null } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, windowsHide: true });
     let stdout = '';
     let stderr = '';
-    child.stdout.on('data', d => { stdout += d.toString(); });
-    child.stderr.on('data', d => { stderr += d.toString(); });
+    let lineBuf = '';
+    const flushLines = chunk => {
+      lineBuf += chunk;
+      const parts = lineBuf.split(/\r?\n/);
+      lineBuf = parts.pop() || '';
+      for (const l of parts) {
+        if (typeof onLine === 'function') onLine(l);
+      }
+    };
+    child.stdout.on('data', d => {
+      const s = d.toString();
+      stdout += s;
+      flushLines(s);
+    });
+    child.stderr.on('data', d => {
+      const s = d.toString();
+      stderr += s;
+      flushLines(s);
+    });
     child.on('close', code => {
+      if (lineBuf && typeof onLine === 'function') onLine(lineBuf);
       if (code === 0) resolve({ stdout: stdout.trim(), stderr: stderr.trim() });
       else reject(new Error(`${command} ${args[0] || ''} exit ${code}: ${(stderr || stdout).slice(-600)}`));
     });
@@ -1682,14 +1734,28 @@ async function runCatalogSyncPipeline({ pages = 1, studios = '' } = {}) {
   }
   syncState.status = 'running';
   syncState.stage = 'fetching_latest';
+  syncState.pct = 4;
+  syncState.detail = '正在启动全厂牌增量拉取…';
+  syncState.logs = [];
   syncState.started_at = new Date().toISOString();
+  syncState.heartbeat_at = syncState.started_at;
   syncState.finished_at = null;
   syncState.error = null;
   try {
     const python = resolvePythonExecutable({ requiredModules: ['bs4', 'PIL'] });
     const fetchArgs = ['-I', path.join(ROOT, 'scripts', 'fetch_latest_scenes.py'), '--pages', String(pages), '--json'];
     if (studios) fetchArgs.push('--studios', studios);
-    const fetchRes = await spawnAsync(python, fetchArgs);
+    let fetchLineCount = 0;
+    const fetchRes = await spawnAsync(python, fetchArgs, {
+      onLine: line => {
+        const clean = line.trim();
+        if (!clean || clean.startsWith('{')) return;
+        pushSyncLog(clean);
+        fetchLineCount += 1;
+        syncState.pct = Math.min(44, 6 + fetchLineCount * 3);
+        syncState.detail = clean.slice(0, 80);
+      },
+    });
     let fetchSummary = {};
     try {
       const jsonStart = fetchRes.stdout.lastIndexOf('{');
@@ -1697,30 +1763,54 @@ async function runCatalogSyncPipeline({ pages = 1, studios = '' } = {}) {
     } catch { fetchSummary = { raw: fetchRes.stdout }; }
 
     syncState.stage = 'refreshing_explorer_index';
+    syncState.pct = 46;
+    syncState.detail = '正在重建检索索引与等价片源映射…';
+    syncState.heartbeat_at = new Date().toISOString();
     await spawnAsync(process.execPath, [path.join(ROOT, 'scripts', 'refresh-catalog-explorer.mjs'), '--stage'], {
       env: { ...process.env, PYTHON: python, EXPLORER_STAGE: '1' },
+      onLine: line => {
+        pushSyncLog(line);
+        const m = /\[STAGE\s+(\d+)\/(\d+)\]\s*(.+)/.exec(line);
+        if (m) {
+          const cur = Number(m[1]);
+          const tot = Math.max(1, Number(m[2]));
+          syncState.pct = Math.min(86, 46 + Math.round(((cur - 0.4) / tot) * 40));
+          syncState.detail = `索引子步骤 ${cur}/${tot}：${m[3].trim()}`;
+        }
+      },
     });
 
     syncState.stage = 'hot_reloading_db';
+    syncState.pct = 89;
+    syncState.detail = '正在原子热切换 explorer.sqlite…';
+    syncState.heartbeat_at = new Date().toISOString();
     const reloadInfo = reloadExplorerDb();
+    pushSyncLog(`热切换完成 (equivalents=${reloadInfo.equivalents})`);
 
     const vecScript = path.join(ROOT, 'scripts', 'update_visual_index_incremental.py');
     if (Number(fetchSummary.new_scenes || 0) > 0 && fs.existsSync(vecScript)) {
       syncState.stage = 'updating_visual_index';
+      syncState.pct = 94;
+      syncState.detail = `正在为 ${fetchSummary.new_scenes} 部新片追加视觉向量…`;
+      syncState.heartbeat_at = new Date().toISOString();
       const visionPython = process.env.VISION_PYTHON || path.join(
         ROOT, '.venv-vision', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python',
       );
       const pyExe = fs.existsSync(visionPython) ? visionPython : python;
       try {
-        await spawnAsync(pyExe, ['-I', vecScript]);
+        await spawnAsync(pyExe, ['-I', vecScript], { onLine: line => pushSyncLog(line) });
       } catch (vecErr) {
+        pushSyncLog(`[warn] 增量向量更新跳过: ${vecErr.message}`);
         console.warn(`[sync-latest] 增量向量更新跳过: ${vecErr.message}`);
       }
     }
 
     syncState.status = 'done';
     syncState.stage = 'completed';
+    syncState.pct = 100;
+    syncState.detail = `同步完成：新增 ${Number(fetchSummary.new_scenes || 0)} 部`;
     syncState.finished_at = new Date().toISOString();
+    syncState.heartbeat_at = syncState.finished_at;
     syncState.last_result = {
       ok: true,
       new_scenes: Number(fetchSummary.new_scenes || 0),
@@ -1734,8 +1824,11 @@ async function runCatalogSyncPipeline({ pages = 1, studios = '' } = {}) {
   } catch (error) {
     syncState.status = 'error';
     syncState.stage = 'failed';
+    syncState.detail = error.message;
     syncState.finished_at = new Date().toISOString();
+    syncState.heartbeat_at = syncState.finished_at;
     syncState.error = error.message;
+    pushSyncLog(`[ERROR] ${error.message}`);
     throw error;
   }
 }

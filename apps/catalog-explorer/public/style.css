@@ -9,9 +9,9 @@ a { color: inherit; }
 /* Topbar Search */
 .search-wrap {
   position: relative;
-  flex: 1 1 340px;
+  flex: 1 1 220px;
   max-width: 540px;
-  min-width: 200px;
+  min-width: 120px;
   height: 36px;
   display: flex;
   align-items: center;
@@ -19,6 +19,9 @@ a { color: inherit; }
   border: 1px solid var(--line);
   border-radius: 10px;
   transition: border-color .16s var(--ease), box-shadow .16s var(--ease), background .16s var(--ease);
+}
+@media (max-width: 1040px) {
+  .syntax-btn { display: none; }
 }
 .search-wrap:focus-within {
   background: var(--panel);

@@ -53,18 +53,32 @@ export async function syncLiveCloudTree(backend, driveDb, {
   targetNames = DELTA_ROOT_NAMES,
   maxDepth = 8,
   now = new Date().toISOString(),
+  onProgress = null,
+  shouldCancel = null,
 } = {}) {
   let scannedFolders = 0;
   let upsertedItems = 0;
   let reconciledMissing = 0;
+  let cancelled = false;
   const seenIds = new Set();
   const scannedPrefixes = [];
 
   async function walkFolder(parentId, prefixPath, depth) {
     if (depth > maxDepth) return;
+    if (typeof shouldCancel === 'function' && shouldCancel()) {
+      cancelled = true;
+      return;
+    }
     scannedFolders += 1;
+    if (typeof onProgress === 'function') {
+      try { onProgress({ scannedFolders, upsertedItems, currentPath: prefixPath || '/' }); } catch {}
+    }
     const children = await listAllPages(backend, parentId);
     for (const item of children) {
+      if (typeof shouldCancel === 'function' && shouldCancel()) {
+        cancelled = true;
+        return;
+      }
       const folder = isFolderItem(item);
       const itemPath = prefixPath ? `${prefixPath}/${item.name}` : String(item.name || '');
       const trashed = prefixPath.startsWith('_trash') || item.name === '_trash';
@@ -94,9 +108,15 @@ export async function syncLiveCloudTree(backend, driveDb, {
         await walkFolder(item.id, itemPath, depth + 1);
       }
     }
+    if (typeof onProgress === 'function') {
+      try { onProgress({ scannedFolders, upsertedItems, currentPath: prefixPath || '/' }); } catch {}
+    }
   }
 
   await walkFolder('', '', 0);
+  if (cancelled) {
+    return { mode, scannedFolders, upsertedItems, reconciledMissing, cancelled: true };
+  }
   if (mode === 'full') {
     const activeRows = driveDb.prepare("SELECT file_id FROM cloud_files WHERE trashed = 0 AND path NOT LIKE '_trash/%'").all();
     for (const r of activeRows) {

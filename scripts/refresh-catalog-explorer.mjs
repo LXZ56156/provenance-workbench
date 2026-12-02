@@ -25,7 +25,9 @@ commands.push(
   [process.execPath, ['scripts/build-explorer-index.mjs', ...stageFlags]],
   [process.execPath, ['scripts/build-source-registry.mjs', ...stageFlags]],
 );
-for (const [command, args] of commands) {
+for (let idx = 0; idx < commands.length; idx += 1) {
+  const [command, args] = commands[idx];
+  console.log(`[STAGE ${idx + 1}/${commands.length}] ${path.basename(args[args.length - 1] || args[0] || command)}`);
   const result = spawnSync(command, args, { cwd: ROOT, stdio: 'inherit', shell: false });
   if (result.error) {
     console.error(`failed to start ${command}: ${result.error.message}`);
