@@ -40,10 +40,16 @@ function syncResultsFramePaths() {
       updated += 1;
     }
     if (Array.isArray(tk.segments) && fresh.length) {
+      const parseSec = p => { const m = String(p || '').match(/-(\d+(?:\.\d+)?)s(?:-[a-f0-9]+)?\.png$/i); return m ? Number(m[1]) : null; };
+      const withSec = fresh.map(p => ({ p, s: parseSec(p) })).filter(x => x.s != null).sort((a, b) => a.s - b.s);
       for (const seg of tk.segments) {
         const segOk = (seg.frames || []).filter(f => typeof f === 'string' && fs.existsSync(path.join(ROOT, f)));
-        if (!segOk.length && Array.isArray(seg.frames) && seg.frames.length) {
-          seg.frames = fresh.slice(0, Math.min(4, fresh.length));
+        if (!segOk.length && Array.isArray(seg.frames) && seg.frames.length && withSec.length) {
+          const st = Number(seg.start_seconds ?? 0);
+          const en = Number(seg.end_seconds ?? st);
+          const inWin = withSec.filter(x => x.s >= st - 1 && x.s <= en + 1);
+          const picked = inWin.length ? inWin.slice(0, 4) : [...withSec].sort((a, b) => Math.abs(a.s - (st + en) / 2) - Math.abs(b.s - (st + en) / 2)).slice(0, 1);
+          seg.frames = picked.map(x => x.p);
         }
       }
     }
