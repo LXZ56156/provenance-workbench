@@ -225,9 +225,23 @@ async function extractOne(taskId) {
       return { task_id: taskId, status: 'blocked', error_code: 'QUALITY_SELECTION_FAILED',
         started_at_utc: startedAt, checks, metadata_fallbacks: metadataFallbacks, helper_runs: helperRuns, quality };
     }
-    const frames = selected.map(frame => ({ path: frame.path, sha256: frame.sha256, bytes: frame.bytes,
-      width: frame.width, height: frame.height, seconds: frame.seconds, time_seconds: frame.time_seconds,
-      visual_review_status: 'pending_view_image' }));
+    // Persist final selected frames into data/twitter-match/frames/<taskId>/ (separated from ephemeral runs/)
+    const persistentDir = path.join(ROOT, 'data', 'twitter-match', 'frames', taskId);
+    fs.mkdirSync(persistentDir, { recursive: true });
+    const frames = selected.map(frame => {
+      const srcAbs = path.resolve(ROOT, frame.path);
+      const dstAbs = path.join(persistentDir, path.basename(srcAbs));
+      let finalRel = frame.path;
+      try {
+        if (srcAbs !== dstAbs && fs.existsSync(srcAbs)) {
+          fs.copyFileSync(srcAbs, dstAbs);
+          finalRel = path.relative(ROOT, dstAbs).replaceAll('\\', '/');
+        }
+      } catch { /* fallback to original path */ }
+      return { path: finalRel, sha256: frame.sha256, bytes: frame.bytes,
+        width: frame.width, height: frame.height, seconds: frame.seconds, time_seconds: frame.time_seconds,
+        visual_review_status: 'pending_view_image' };
+    });
     frameIndex[taskId] = frames.map(frame => path.resolve(ROOT, frame.path));
     saveIndex();
     const last = helperRuns.at(-1);

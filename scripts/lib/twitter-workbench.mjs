@@ -68,21 +68,27 @@ export function nextTaskNumber(tasks) {
 
 export function buildFrameIndex(root) {
   const index = new Map();
-  let matches = [];
-  try {
-    matches = typeof fs.globSync === 'function'
-      ? fs.globSync('runs/**/frames/**/*.png', { cwd: root })
-      : [];
-  } catch {
-    matches = [];
-  }
-  for (const relative of matches) {
-    const match = FRAME_TASK.exec(path.basename(relative));
-    if (!match) continue;
-    const taskId = match[1].toUpperCase();
-    const value = String(relative).replaceAll('\\', '/');
-    if (!index.has(taskId)) index.set(taskId, []);
-    index.get(taskId).push(value);
+  const seen = new Set();
+  const patterns = ['data/twitter-match/frames/**/*.png', 'runs/**/frames/**/*.png'];
+  for (const pattern of patterns) {
+    let matches = [];
+    try {
+      matches = typeof fs.globSync === 'function'
+        ? fs.globSync(pattern, { cwd: root })
+        : [];
+    } catch {
+      matches = [];
+    }
+    for (const relative of matches) {
+      const match = FRAME_TASK.exec(path.basename(relative));
+      if (!match) continue;
+      const taskId = match[1].toUpperCase();
+      const value = String(relative).replaceAll('\\', '/');
+      if (seen.has(value)) continue;
+      seen.add(value);
+      if (!index.has(taskId)) index.set(taskId, []);
+      index.get(taskId).push(value);
+    }
   }
   return index;
 }

@@ -629,12 +629,18 @@ def discover_tasks(root: Path) -> list[dict]:
 
 def build_frame_index(root: Path) -> dict[str, list[str]]:
     index: dict[str, list[str]] = {}
-    for path in root.glob("runs/**/frames/**/*.png"):
-        match = FRAME_RE.match(path.name)
-        if not match:
-            continue
-        task_id = match.group(1).upper()
-        index.setdefault(task_id, []).append(path.relative_to(root).as_posix())
+    seen: set[str] = set()
+    for pattern in ("data/twitter-match/frames/**/*.png", "runs/**/frames/**/*.png"):
+        for path in root.glob(pattern):
+            match = FRAME_RE.match(path.name)
+            if not match:
+                continue
+            rel = path.relative_to(root).as_posix()
+            if rel in seen:
+                continue
+            seen.add(rel)
+            task_id = match.group(1).upper()
+            index.setdefault(task_id, []).append(rel)
     return index
 
 

@@ -20,6 +20,7 @@ const PROTECTED_PATTERNS = [
   /^data\/drive-state\.sqlite/i,
   /^state\/vlm-cache\//i,
   /^data\/twitter-match\/labels/i,
+  /^data\/twitter-match\/frames/i,
   /^data\/twitter-match\/ignore/i,
   /^data\/twitter-match\/rejected-candidates/i,
   /^data\/mike\/labels/i,
