@@ -369,6 +369,7 @@ function renderRun(){
         label: runningStage ? (STAGE_LABELS[runningStage] || runningStage) : '全自动链路',
         detail: statusText + (elapsed ? ' · ' + elapsed : ''),
         pct: overall, status: 'running', url: 'http://127.0.0.1:8790/',
+        onFocus: () => openLiveRunLogModal(),
       });
     } else if (status === 'complete' || status === 'error') {
       window.PikPakUI.reportBgTask({
@@ -376,7 +377,10 @@ function renderRun(){
         label: status === 'complete' ? '全自动链路已完成' : '全自动链路异常',
         detail: statusText, pct: status === 'complete' ? 100 : overall,
         status: status === 'complete' ? 'done' : 'error', url: 'http://127.0.0.1:8790/',
+        onFocus: () => openLiveRunLogModal(),
       });
+    } else {
+      window.PikPakUI.reportBgTask({ id: 'wb-run', port: 8790, status: 'idle', clear: true });
     }
   }
 }

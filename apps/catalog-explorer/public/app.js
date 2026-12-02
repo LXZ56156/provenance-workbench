@@ -2147,25 +2147,36 @@
     if (window.PikPakUI?.reportBgTask) {
       const stageOrder = ['fetching_latest', 'refreshing_explorer_index', 'hot_reloading_db', 'updating_visual_index'];
       const sIdx = Math.max(0, stageOrder.indexOf(sync.stage));
+      const focusSync = () => {
+        if (syncPillEl) syncPillEl.click();
+        document.getElementById('liveSyncBar')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      };
       if (sync.status === 'running') {
+        const elapsedSec = sync.started_at ? Math.max(0, Math.round((Date.now() - Date.parse(sync.started_at)) / 1000)) : 0;
         window.PikPakUI.reportBgTask({
           id: 'cat-sync', port: 8791, app: '片库',
-          label: syncPillEl.textContent, detail: '4 阶段增量同步',
+          label: syncPillEl.textContent,
+          detail: elapsedSec > 0 ? `4 阶段增量同步 · 已耗时 ${elapsedSec}s` : '4 阶段增量同步',
           pct: Math.round(((sIdx + 0.5) / stageOrder.length) * 100),
           status: 'running', url: 'http://127.0.0.1:8791/',
+          onFocus: focusSync,
         });
       } else if (sync.status === 'done' && sync.finished_at && (Date.now() - Date.parse(sync.finished_at)) < 15000) {
         window.PikPakUI.reportBgTask({
           id: 'cat-sync', port: 8791, app: '片库',
           label: syncPillEl.textContent, pct: 100,
           status: 'done', url: 'http://127.0.0.1:8791/',
+          onFocus: focusSync,
         });
       } else if (sync.status === 'error') {
         window.PikPakUI.reportBgTask({
           id: 'cat-sync', port: 8791, app: '片库',
           label: '片库同步失败', detail: sync.error || '',
           status: 'error', url: 'http://127.0.0.1:8791/',
+          onFocus: focusSync,
         });
+      } else {
+        window.PikPakUI.reportBgTask({ id: 'cat-sync', port: 8791, status: 'idle', clear: true });
       }
     }
   }

@@ -528,6 +528,7 @@
 
 
   const bgTaskMap = new Map();
+  const bgTaskFocusMap = new Map();
   let bgChannel = null;
   try {
     if (typeof BroadcastChannel !== 'undefined') {
@@ -616,8 +617,9 @@
     const now = Date.now();
     const list = [...bgTaskMap.values()].filter(t => {
       if (!t || t.status === 'idle') return false;
-      if (t.status === 'running') return true;
-      return (now - (t.updatedAt || now)) < 16000;
+      const age = now - (t.updatedAt || now);
+      if (t.status === 'running') return age < 90000;
+      return age < 16000;
     });
     // Prefer tasks from OTHER ports when running, else any running task, else most recent completed
     const prioritized = list.sort((a, b) => {
@@ -642,13 +644,17 @@
     el.title = (top.app ? '[' + top.app + '] ' : '') + (top.label || '') + (top.detail ? ' · ' + top.detail : '') + '（点击跳转查看）';
     el.innerHTML = '<span class="v11-bg-dot"></span><span class="v11-bg-label">' + esc((top.app ? top.app + ' · ' : '') + (top.label || '后台任务')) + '</span><span class="v11-bg-pct">' + esc(pctText + extra) + '</span>';
     el.onclick = () => {
+      const focusFn = bgTaskFocusMap.get(top.id) || top.onFocus;
       if (top.port && top.port !== activeCurrentPort) {
         openServiceUrl(top.port, top.url || ('http://127.0.0.1:' + top.port + '/'), { sameTab: true });
-      } else if (typeof top.onFocus === 'function') {
-        top.onFocus();
+      } else if (typeof focusFn === 'function') {
+        focusFn();
       } else if (top.status !== 'running') {
         bgTaskMap.delete(top.id);
+        bgTaskFocusMap.delete(top.id);
         renderBgTaskCapsule();
+      } else {
+        toast((top.app ? top.app + ' · ' : '') + (top.label || '后台任务') + (top.detail ? '（' + top.detail + '）' : ''), 'info');
       }
     };
   }
@@ -666,8 +672,13 @@
       url: String(task.url || ''),
       updatedAt: Date.now(),
     };
-    if (normalized.status === 'idle' || task.clear) bgTaskMap.delete(normalized.id);
-    else bgTaskMap.set(normalized.id, normalized);
+    if (normalized.status === 'idle' || task.clear) {
+      bgTaskMap.delete(normalized.id);
+      bgTaskFocusMap.delete(normalized.id);
+    } else {
+      bgTaskMap.set(normalized.id, normalized);
+      if (typeof task.onFocus === 'function') bgTaskFocusMap.set(normalized.id, task.onFocus);
+    }
     renderBgTaskCapsule();
     try {
       if (window.parent && window.parent !== window) {

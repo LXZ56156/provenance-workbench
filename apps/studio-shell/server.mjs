@@ -90,7 +90,12 @@ const SHELL_HTML = `<!doctype html>
   }
 
   function broadcastBgTasks() {
-    const list = Object.values(bgTasks).filter(t => t && (t.status === 'running' || (Date.now() - (t.updatedAt || 0)) < 18000));
+    const now = Date.now();
+    const list = Object.values(bgTasks).filter(t => {
+      if (!t || t.status === 'idle') return false;
+      const age = now - (t.updatedAt || 0);
+      return t.status === 'running' ? age < 90000 : age < 18000;
+    });
     for (const el of Object.values(frames)) {
       try { el.contentWindow?.postMessage({ type: 'v11-bg-tasks-sync', tasks: list }, '*'); } catch {}
     }
