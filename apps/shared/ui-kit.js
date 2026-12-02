@@ -134,12 +134,25 @@
       toggleTheme(activeLegacyKeys);
     });
     window.addEventListener('message', ev => {
-      if (ev.data?.type === 'v9-set-theme' && (ev.data.theme === 'dark' || ev.data.theme === 'light')) {
+      if (ev.origin && ev.origin !== window.location.origin) return;
+      const d = ev.data || {};
+      const isV2 = d.proto === 'studio-v2';
+      const v2Type = isV2 ? d.type : null;
+      const v2Payload = isV2 ? (d.payload || {}) : {};
+
+      if ((v2Type === 'theme:sync' && (v2Payload.theme === 'dark' || v2Payload.theme === 'light'))
+        || (d.type === 'v9-set-theme' && (d.theme === 'dark' || d.theme === 'light'))) {
+        const nextTheme = isV2 ? v2Payload.theme : d.theme;
         lastLocalThemeChangeAt = Date.now();
-        applyTheme(ev.data.theme, { persistRemote: false, legacyKeys: activeLegacyKeys });
-      } else if (ev.data?.type === 'v9-deep-link' && ev.data.url) {
+        applyTheme(nextTheme, { persistRemote: false, legacyKeys: activeLegacyKeys });
+      } else if (v2Type === 'services:status' && v2Payload.services) {
+        Object.assign(sharedSvcStatus, v2Payload.services);
+        if (activeCurrentPort) sharedSvcStatus[activeCurrentPort] = true;
+        renderServiceDots();
+      } else if ((v2Type === 'nav:deep-link' && v2Payload.url) || (d.type === 'v9-deep-link' && d.url)) {
+        const deepUrl = isV2 ? v2Payload.url : d.url;
         try {
-          const u = new URL(ev.data.url, location.origin);
+          const u = new URL(deepUrl, location.origin);
           const scene = u.searchParams.get('scene');
           const view = u.searchParams.get('view');
           const q = u.searchParams.get('q');
@@ -183,10 +196,11 @@
             }, 60);
           }
         } catch { /* ignore */ }
-      } else if (ev.data?.type === 'v11-bg-tasks-sync' && Array.isArray(ev.data.tasks)) {
-        syncBgTasksFromExternal(ev.data.tasks);
-      } else if (ev.data?.type === 'v12-return-crumb') {
-        renderReturnCrumb(ev.data.ctx || null);
+      } else if ((v2Type === 'bgtask:sync' && Array.isArray(v2Payload.tasks))
+        || (d.type === 'v11-bg-tasks-sync' && Array.isArray(d.tasks))) {
+        syncBgTasksFromExternal(isV2 ? v2Payload.tasks : d.tasks);
+      } else if (v2Type === 'nav:return-crumb' || d.type === 'v12-return-crumb') {
+        renderReturnCrumb((isV2 ? v2Payload.ctx : d.ctx) || null);
       }
     });
   }
@@ -457,7 +471,7 @@
         } catch { /* ignore */ }
         fromContext = { port: activeCurrentPort, label: `返回 ${portNames[activeCurrentPort] || activeCurrentPort}${detail}` };
       }
-      window.parent.postMessage({ type: 'v9-switch-port', port: p, url: targetUrl, fromContext }, '*');
+      window.parent.postMessage({ proto: 'studio-v2', type: 'nav:switch', payload: { port: p, url: targetUrl, fromContext } }, window.location.origin);
       return;
     }
     if (!p || sharedSvcStatus[p] !== false) {
@@ -529,6 +543,8 @@
 
   const bgTaskMap = new Map();
   const bgTaskFocusMap = new Map();
+  const bgTaskCancelMap = new Map();
+  let bgTaskModalOpen = false;
   let bgChannel = null;
   try {
     if (typeof BroadcastChannel !== 'undefined') {
@@ -592,7 +608,7 @@
         renderReturnCrumb(null);
         try {
           if (window.parent && window.parent !== window) {
-            window.parent.postMessage({ type: 'v12-return-back', port: targetPort }, '*');
+            window.parent.postMessage({ proto: 'studio-v2', type: 'nav:return', payload: { port: targetPort } }, window.location.origin);
             return;
           }
         } catch { /* ignore */ }
@@ -641,22 +657,101 @@
     el.classList.toggle('is-error', top.status === 'error');
     const pctText = Number.isFinite(top.pct) ? Math.max(0, Math.min(100, Math.round(top.pct))) + '%' : (top.status === 'done' ? '完成' : top.status === 'error' ? '异常' : '运行中');
     const extra = prioritized.length > 1 ? ' +' + (prioritized.length - 1) : '';
-    el.title = (top.app ? '[' + top.app + '] ' : '') + (top.label || '') + (top.detail ? ' · ' + top.detail : '') + '（点击跳转查看）';
+    el.title = (top.app ? '[' + top.app + '] ' : '') + (top.label || '') + (top.detail ? ' · ' + top.detail : '') + '（点击打开任务详情）';
     el.innerHTML = '<span class="v11-bg-dot"></span><span class="v11-bg-label">' + esc((top.app ? top.app + ' · ' : '') + (top.label || '后台任务')) + '</span><span class="v11-bg-pct">' + esc(pctText + extra) + '</span>';
-    el.onclick = () => {
-      const focusFn = bgTaskFocusMap.get(top.id) || top.onFocus;
-      if (top.port && top.port !== activeCurrentPort) {
-        openServiceUrl(top.port, top.url || ('http://127.0.0.1:' + top.port + '/'), { sameTab: true });
-      } else if (typeof focusFn === 'function') {
-        focusFn();
-      } else if (top.status !== 'running') {
-        bgTaskMap.delete(top.id);
-        bgTaskFocusMap.delete(top.id);
+    el.onclick = () => openBgTaskDrawer();
+    if (bgTaskModalOpen) updateBgTaskDrawerDom();
+  }
+
+  function buildBgTaskDrawerHtml() {
+    const now = Date.now();
+    const list = [...bgTaskMap.values()].filter(t => t && t.status !== 'idle').sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    if (!list.length) {
+      return '<div class="muted" style="padding:18px 4px;text-align:center">当前没有运行中或最近完成的后台任务。</div>';
+    }
+    return '<div class="v13-task-list">' + list.map(t => {
+      const pct = Number.isFinite(t.pct) ? Math.max(0, Math.min(100, Math.round(t.pct))) : (t.status === 'done' ? 100 : null);
+      const cls = t.status === 'done' ? ' is-done' : (t.status === 'error' ? ' is-error' : '');
+      const statusLbl = t.status === 'done' ? '已完成' : (t.status === 'error' ? '异常' : '运行中');
+      const secAgo = t.updatedAt ? Math.max(0, Math.round((now - t.updatedAt) / 1000)) : 0;
+      const logs = Array.isArray(t.logs) && t.logs.length ? `<pre class="v13-task-log">${esc(t.logs.slice(-25).join('\n'))}</pre>` : '';
+      const hasCancel = t.status === 'running' && typeof bgTaskCancelMap.get(t.id) === 'function';
+      const hasFocus = typeof bgTaskFocusMap.get(t.id) === 'function';
+      const canJump = Boolean(t.port && t.port !== activeCurrentPort);
+      return `<div class="v13-task-card${cls}" data-bgtask-id="${esc(t.id)}">
+        <div class="v13-task-head">
+          <span class="v13-task-title"><span class="v11-bg-dot"></span>${esc((t.app ? '[' + t.app + '] ' : '') + (t.label || '后台任务'))}</span>
+          <span class="muted tabular-nums" style="font-size:11.5px">${pct != null ? pct + '% · ' : ''}${esc(statusLbl)} · ${secAgo}s 前更新</span>
+        </div>
+        ${t.detail ? `<div class="muted" style="font-size:12px">${esc(t.detail)}</div>` : ''}
+        <div class="v13-task-bar"><i style="width:${pct != null ? pct : 35}%"></i></div>
+        ${logs}
+        <div class="v13-task-actions">
+          ${hasCancel ? `<button type="button" class="v7-btn danger sm" data-bgtask-cancel="${esc(t.id)}">中止任务</button>` : ''}
+          ${hasFocus ? `<button type="button" class="v7-btn sm" data-bgtask-focus="${esc(t.id)}">查看详情</button>` : ''}
+          ${canJump ? `<button type="button" class="v7-btn primary sm" data-bgtask-jump="${esc(t.id)}">跳转到 ${esc(t.app || t.port)}</button>` : ''}
+          ${t.status !== 'running' ? `<button type="button" class="v7-btn ghost sm" data-bgtask-clear="${esc(t.id)}">清除</button>` : ''}
+        </div>
+      </div>`;
+    }).join('') + '</div>';
+  }
+
+  function bindBgTaskDrawerEvents(host, close) {
+    host.querySelectorAll('[data-bgtask-cancel]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const fn = bgTaskCancelMap.get(btn.dataset.bgtaskCancel);
+        if (typeof fn === 'function') fn();
+      });
+    });
+    host.querySelectorAll('[data-bgtask-focus]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const fn = bgTaskFocusMap.get(btn.dataset.bgtaskFocus);
+        close();
+        if (typeof fn === 'function') fn();
+      });
+    });
+    host.querySelectorAll('[data-bgtask-jump]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const t = bgTaskMap.get(btn.dataset.bgtaskJump);
+        close();
+        if (t?.port) openServiceUrl(t.port, t.url || ('http://127.0.0.1:' + t.port + '/'), { sameTab: true });
+      });
+    });
+    host.querySelectorAll('[data-bgtask-clear]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.bgtaskClear;
+        bgTaskMap.delete(id);
+        bgTaskFocusMap.delete(id);
+        bgTaskCancelMap.delete(id);
         renderBgTaskCapsule();
-      } else {
-        toast((top.app ? top.app + ' · ' : '') + (top.label || '后台任务') + (top.detail ? '（' + top.detail + '）' : ''), 'info');
-      }
-    };
+        updateBgTaskDrawerDom();
+      });
+    });
+  }
+
+  let activeBgTaskClose = null;
+  function updateBgTaskDrawerDom() {
+    const body = document.querySelector('#v7ModalHost .v7-modal-body');
+    if (!body || !bgTaskModalOpen) return;
+    body.innerHTML = buildBgTaskDrawerHtml();
+    bindBgTaskDrawerEvents(body, activeBgTaskClose || (() => {}));
+  }
+
+  function openBgTaskDrawer() {
+    bgTaskModalOpen = true;
+    const modal = openModal({
+      title: '后台任务实时进度',
+      width: 620,
+      html: buildBgTaskDrawerHtml(),
+      footerHtml: '<button type="button" class="v7-btn primary" data-v7-close>关闭</button>',
+      onClose: () => { bgTaskModalOpen = false; activeBgTaskClose = null; },
+      onMount: ({ el, close }) => {
+        activeBgTaskClose = close;
+        const body = el.querySelector('.v7-modal-body');
+        if (body) bindBgTaskDrawerEvents(body, close);
+      },
+    });
+    return modal;
   }
 
   function reportBgTask(task) {
@@ -670,19 +765,23 @@
       pct: Number.isFinite(task.pct) ? Number(task.pct) : NaN,
       status: String(task.status || 'running'),
       url: String(task.url || ''),
+      logs: Array.isArray(task.logs) ? task.logs.slice(-30) : undefined,
       updatedAt: Date.now(),
     };
     if (normalized.status === 'idle' || task.clear) {
       bgTaskMap.delete(normalized.id);
       bgTaskFocusMap.delete(normalized.id);
+      bgTaskCancelMap.delete(normalized.id);
     } else {
       bgTaskMap.set(normalized.id, normalized);
       if (typeof task.onFocus === 'function') bgTaskFocusMap.set(normalized.id, task.onFocus);
+      if (typeof task.onCancel === 'function') bgTaskCancelMap.set(normalized.id, task.onCancel);
+      else if (normalized.status !== 'running') bgTaskCancelMap.delete(normalized.id);
     }
     renderBgTaskCapsule();
     try {
       if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: 'v11-bg-task', task: normalized }, '*');
+        window.parent.postMessage({ proto: 'studio-v2', type: 'bgtask:report', payload: { task: normalized } }, window.location.origin);
       }
     } catch { /* ignore */ }
     try {
@@ -952,7 +1051,7 @@
       if (inShell && !userWantsNewTab) {
         e.preventDefault();
         e.stopPropagation();
-        window.parent.postMessage({ type: 'v9-switch-port', port, url: link.getAttribute('href') || link.href }, '*');
+        await openServiceUrl(port, link.getAttribute('href') || link.href, { sameTab: true });
         return;
       }
       if (sharedSvcStatus[port] === false) {
@@ -1010,7 +1109,14 @@
     }
 
     renderServiceDots();
-    refresh();
+    const inShell = (() => { try { return window.parent && window.parent !== window; } catch { return false; } })();
+    if (inShell && activeCurrentPort) {
+      try {
+        window.parent.postMessage({ proto: 'studio-v2', type: 'frame:ready', payload: { port: activeCurrentPort } }, window.location.origin);
+      } catch { /* ignore */ }
+    } else {
+      refresh();
+    }
     mountCommandPalette({ currentPort: activeCurrentPort });
     mountScrollTop();
     return { refresh, svcStatus: sharedSvcStatus };
@@ -1019,71 +1125,110 @@
   function promptPikPakAuth({ actionLabel = '云盘操作', onAuthed = null, autoTrigger = true } = {}) {
     let pollTimer = null;
     let settled = false;
+    const pollDeadline = Date.now() + 5 * 60 * 1000;
     const stopPoll = () => {
       if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     };
     const bodyHtml = `
-      <p style="margin:0 0 10px">执行「<b>${esc(actionLabel)}</b>」需要 PikPak CLI 有效登录会话（当前返回 <code>UNAUTHENTICATED</code>）。</p>
+      <p style="margin:0 0 10px">执行「<b>${esc(actionLabel)}</b>」需要 PikPak CLI 有效登录会话（当前未登录或会话已过期）。</p>
       <div id="v12AuthStatusBox" style="padding:10px 12px;border-radius:10px;border:1px solid var(--hairline,var(--line));background:var(--l0-well,rgba(0,0,0,.18));font-size:12.5px;color:var(--muted);line-height:1.6">
-        ${autoTrigger ? '正在自动拉起浏览器进行 PikPak OAuth 授权…' : '请点击下方按钮打开浏览器完成 PikPak OAuth 登录。'}
+        ${autoTrigger ? '正在自动拉起浏览器进行 PikPak OAuth 授权…' : '请选择下方「浏览器授权」或备选「设备码登录」完成认证。'}
       </div>
-      <p style="margin:10px 0 0;font-size:12px;color:var(--muted)">在浏览器点击同意授权后，此窗口会自动检测到登录成功并立即重试「${esc(actionLabel)}」。</p>
+      <div id="v13DeviceBox" class="v13-auth-device-box" hidden></div>
+      <p style="margin:10px 0 0;font-size:12px;color:var(--muted)">授权完成后窗口会自动检测登录态并立即重试「${esc(actionLabel)}」；若浏览器回调受代理阻断，可切换「备选：设备码登录」。</p>
     `;
     const footerHtml = `
       <button type="button" class="v7-btn" id="v12AuthCancelBtn">取消</button>
-      <button type="button" class="v7-btn" id="v12AuthCheckBtn">立即检测状态</button>
-      <button type="button" class="v7-btn primary" id="v12AuthLoginBtn">打开浏览器登录 PikPak</button>
+      <button type="button" class="v7-btn" id="v12AuthCheckBtn">检测状态</button>
+      <button type="button" class="v7-btn" id="v13AuthDeviceBtn">备选：设备码登录</button>
+      <button type="button" class="v7-btn primary" id="v12AuthLoginBtn">浏览器登录 PikPak</button>
     `;
     const modal = openModal({
-      title: 'PikPak CLI 需要重新登录认证',
+      title: 'PikPak CLI 登录认证',
       html: bodyHtml,
       footerHtml,
-      width: 520,
+      width: 560,
       onClose: stopPoll,
       onMount: ({ el, close }) => {
         const statusBox = el.querySelector('#v12AuthStatusBox');
+        const deviceBox = el.querySelector('#v13DeviceBox');
         const loginBtn = el.querySelector('#v12AuthLoginBtn');
+        const deviceBtn = el.querySelector('#v13AuthDeviceBtn');
         const checkBtn = el.querySelector('#v12AuthCheckBtn');
         const cancelBtn = el.querySelector('#v12AuthCancelBtn');
         const setMsg = msg => { if (statusBox) statusBox.textContent = msg; };
 
-        const handleLoggedIn = () => {
+        const renderDeviceInfo = (url, code) => {
+          if (!deviceBox) return;
+          if (!url && !code) {
+            deviceBox.hidden = true;
+            return;
+          }
+          deviceBox.innerHTML = `
+            <div><b>设备码授权信息</b></div>
+            ${url ? `<div>授权链接：<a href="${esc(url)}" target="_blank" rel="noopener" style="color:var(--accent);word-break:break-all">${esc(url)}</a></div>` : ''}
+            ${code ? `<div class="v13-auth-code-row"><span>设备码：</span><span class="v13-auth-code">${esc(code)}</span><button type="button" class="v7-btn sm" id="v13CopyDeviceCode">复制设备码</button></div>` : ''}
+          `;
+          deviceBox.hidden = false;
+          deviceBox.querySelector('#v13CopyDeviceCode')?.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(code);
+              toast('已复制设备码：' + code, 'ok');
+            } catch {
+              toast('复制失败，请手动选中设备码', 'warn');
+            }
+          });
+        };
+
+        const handleLoggedIn = account => {
           if (settled) return;
           settled = true;
           stopPoll();
           close();
-          toast(`PikPak 登录成功，正在自动重试「${actionLabel}」…`, 'ok');
+          toast(`PikPak 登录成功${account ? '（' + account + '）' : ''}，正在自动重试「${actionLabel}」…`, 'ok');
           if (typeof onAuthed === 'function') {
             setTimeout(() => { try { onAuthed(); } catch { /* ignore */ } }, 120);
           }
         };
 
         const checkOnce = async () => {
+          if (Date.now() > pollDeadline) {
+            stopPoll();
+            setMsg('自动检测已超时（5 分钟），完成登录后可点击「检测状态」手动确认。');
+            return false;
+          }
           try {
             const st = await fetch('/api/pikpak-auth/status', { cache: 'no-store' }).then(r => r.json());
             if (st?.logged_in) {
-              handleLoggedIn();
+              handleLoggedIn(st.account);
               return true;
+            }
+            if (st?.verification_url || st?.device_code) {
+              renderDeviceInfo(st.verification_url, st.device_code);
             }
           } catch { /* ignore */ }
           return false;
         };
 
-        const triggerLogin = async () => {
+        const triggerLogin = async (method = 'browser', force = false) => {
           if (loginBtn) loginBtn.disabled = true;
-          setMsg('正在通过 pikpak auth login 拉起浏览器授权，请在浏览器中完成登录…');
+          if (deviceBtn) deviceBtn.disabled = true;
+          setMsg(method === 'device'
+            ? '正在启动 pikpak auth login -m device 获取设备码…'
+            : '正在通过 pikpak auth login -m browser 拉起浏览器授权…');
           try {
             const res = await fetch('/api/pikpak-auth/login', {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ method: 'browser' }),
+              body: JSON.stringify({ method, force }),
             }).then(r => r.json());
             if (res?.logged_in) {
-              handleLoggedIn();
+              handleLoggedIn(res.account);
               return;
             }
             if (res?.ok) {
-              setMsg(res.message || '已拉起浏览器授权窗口，等待你在浏览器完成登录（每 2 秒自动检测）…');
+              setMsg(res.message || '授权流程已启动，每 2 秒自动检测登录状态…');
+              renderDeviceInfo(res.verification_url, res.device_code);
             } else {
               setMsg('拉起登录失败：' + (res?.error || '未知错误') + '，可在终端手动运行 pikpak auth login。');
             }
@@ -1091,11 +1236,13 @@
             setMsg('请求失败：' + (err?.message || err));
           } finally {
             if (loginBtn) loginBtn.disabled = false;
+            if (deviceBtn) deviceBtn.disabled = false;
           }
         };
 
         cancelBtn?.addEventListener('click', close);
-        loginBtn?.addEventListener('click', triggerLogin);
+        loginBtn?.addEventListener('click', () => triggerLogin('browser', true));
+        deviceBtn?.addEventListener('click', () => triggerLogin('device', true));
         checkBtn?.addEventListener('click', async () => {
           setMsg('正在检测 PikPak CLI 登录状态…');
           const ok = await checkOnce();
@@ -1103,7 +1250,7 @@
         });
 
         pollTimer = setInterval(checkOnce, 2000);
-        if (autoTrigger) triggerLogin();
+        if (autoTrigger) triggerLogin('browser', false);
       },
     });
     return modal;
@@ -1123,6 +1270,7 @@
     saveCurrentAppRoute,
     restoreAppRouteEarly,
     reportBgTask,
+    openBgTaskDrawer,
     promptPikPakAuth,
   };
 })();
