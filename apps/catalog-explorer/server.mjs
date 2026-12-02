@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { readCli } from '../../scripts/lib/pikpak-cli.mjs';
+import { handlePikPakAuthRoutes, isAuthError, readCli } from '../../scripts/lib/pikpak-cli.mjs';
 import { searchScene, femaleActors, mapCollectionTarget, rankOptimalSource } from '../../scripts/lib/magnet-search.mjs';
 import { createDownloadsBackend, ensureDownloadFolder } from '../../scripts/lib/pikpak-downloads.mjs';
 import { resolveCollectionFile, isCloudFolder } from '../../scripts/lib/cloud-collection.mjs';
@@ -835,7 +835,7 @@ async function verifyHandler(req, res) {
       clearCloudLink(sceneId);
       return json(res, 200, { ok: false, stale: true, reason: 'file_missing' });
     }
-    return json(res, 200, { ok: false, error: error.code || 'CLI_FAILED' });
+    return json(res, 200, { ok: false, error: error.code || 'CLI_FAILED', ...(isAuthError(error) ? { auth_required: true } : {}) });
   }
   const file = raw?.file || raw;
   const live = {
@@ -1637,7 +1637,7 @@ async function cloudPlayHandler(req, res) {
   try {
     raw = await readCli(['get', fileId, '--url-type', 'play', '-F', 'json']);
   } catch (error) {
-    return json(res, 200, { ok: false, error: error.code || 'CLI_FAILED' });
+    return json(res, 200, { ok: false, error: error.code || 'CLI_FAILED', ...(isAuthError(error) ? { auth_required: true } : {}) });
   }
   const playUrl = raw?.play_url || raw?.file?.play_url;
   if (typeof playUrl !== 'string' || !/^https?:\/\//i.test(playUrl)) {
@@ -1828,6 +1828,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
     const pathname = decodeURIComponent(url.pathname);
     if (handleUiPrefsRequest(ROOT, req, res, pathname)) return;
+    if (await handlePikPakAuthRoutes(req, res, pathname, { localWriteAllowed })) return;
     if (req.method === 'POST') {
       if (pathname === '/api/cloud/verify') return await verifyHandler(req, res);
       if (pathname === '/api/cloud/search') return await cloudSearchHandler(req, res);
@@ -1843,7 +1844,7 @@ const server = http.createServer(async (req, res) => {
         if (!localWriteAllowed(req)) return fail(res, 403, 'local same-origin request required');
         let body = {};
         try { body = await readJsonBody(req); } catch { body = {}; }
-        const targets = Array.isArray(body?.targets) ? body.targets : [8790, 8792];
+        const targets = Array.isArray(body?.targets) ? body.targets : [8790, 8792, 8793];
         const services = await ensureWorkspaceServices({ root: ROOT, targets });
         return json(res, 200, { ok: true, services });
       }
@@ -1878,7 +1879,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/cloud/task') return await cloudTaskHandler(url.searchParams, res);
     if (pathname === '/api/cloud/watch') return json(res, 200, cloudWatchListHandler());
     if (pathname === '/api/catalog/sync-status') return json(res, 200, syncState);
-    if (pathname === '/api/services-status') return json(res, 200, { ok: true, services: await checkServicesStatus([8790, 8791, 8792]) });
+    if (pathname === '/api/services-status') return json(res, 200, { ok: true, services: await checkServicesStatus([8790, 8791, 8792, 8793]) });
     if (pathname === '/api/health') {
       ensureFreshCloudLinks();
       const counts = db.prepare(`

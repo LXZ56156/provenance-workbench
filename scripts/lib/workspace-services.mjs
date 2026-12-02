@@ -35,6 +35,13 @@ export const WORKSPACE_SERVICES = {
     args: ['--port', '8792'],
     healthPath: '/api/health',
   },
+  8793: {
+    port: 8793,
+    name: '8793 任务监视器',
+    scriptRel: path.join('scripts', 'task-monitor-server.mjs'),
+    args: ['--port', '8793', '--no-open'],
+    healthPath: '/api/health',
+  },
 };
 
 export function pingLocalPort(port, healthPath = '/api/health', timeoutMs = 1500) {
@@ -48,7 +55,7 @@ export function pingLocalPort(port, healthPath = '/api/health', timeoutMs = 1500
   });
 }
 
-export async function checkServicesStatus(targets = [8790, 8791, 8792]) {
+export async function checkServicesStatus(targets = [8790, 8791, 8792, 8793]) {
   const valid = [...new Set(targets.map(Number))].filter(p => WORKSPACE_SERVICES[p]);
   const results = await Promise.all(valid.map(async port => {
     const cfg = WORKSPACE_SERVICES[port];
@@ -58,7 +65,7 @@ export async function checkServicesStatus(targets = [8790, 8791, 8792]) {
   return Object.fromEntries(results);
 }
 
-export async function ensureWorkspaceServices({ root, targets = [8790, 8791, 8792] } = {}) {
+export async function ensureWorkspaceServices({ root, targets = [8790, 8791, 8792, 8793] } = {}) {
   const valid = [...new Set(targets.map(Number))].filter(p => WORKSPACE_SERVICES[p]);
   const services = {};
   for (const port of valid) {

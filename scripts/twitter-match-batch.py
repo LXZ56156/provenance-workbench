@@ -59,6 +59,7 @@ try:
 except Exception:
     compute_deep_matcher_inliers = None
 from lib.memory_guard import apply_process_limits, bounded_dict_put, trim_process_working_set  # noqa: E402
+from lib.runtime_profile import apply_runtime_profile_to_env, check_pause_flag  # noqa: E402
 from lib.mike_catalog_filter import is_mike_scene, get_mike_scene_priority
 from lib.notes_parser import parse_user_notes, query_catalog_by_ground_truth
 
@@ -1986,8 +1987,8 @@ def score_rows(frames: list[str], rows: list[dict],
                     if max_fg_inliers >= 18 or max_inliers >= 35:
                         break
             refined_rank += 1
-            if refined_rank % 4 == 0:
-                time.sleep(0.03)
+            if refined_rank % 2 == 0:
+                time.sleep(0.08)
 
         # 有效几何内点加权：前景人物内点权重显著高于纯粹房间背景内点
         eff_inliers = max_fg_inliers * 1.4 + min(max_bg_inliers, 15) * 0.25 if (max_fg_inliers + max_bg_inliers) > 0 else float(max_inliers)
@@ -2737,7 +2738,13 @@ def main() -> None:
         return
     if args.precision_max and args.max_frames <= 6:
         args.max_frames = 14
-    apply_process_limits(max_ram_gb=18.0 if args.precision_max else 12.5, max_threads=3, below_normal=True)
+    runtime_prof = apply_runtime_profile_to_env(ROOT)
+    eff_prof = runtime_prof.get("effective") or {}
+    apply_process_limits(
+        max_ram_gb=18.0 if args.precision_max else 12.5,
+        max_threads=int(eff_prof.get("max_threads") or 3),
+        below_normal=True,
+    )
 
     if args.no_vlm or args.vlm_backend == "none":
         vlm_client = None
@@ -2781,6 +2788,9 @@ def main() -> None:
         print(">>> 启用阶段进程隔离：先在独立子进程执行 Phase A+B（结束后归零全部 PyTorch/CUDA Commit）...", flush=True)
         ab_cmd = [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], "--phase-ab-only"]
         ab_res = subprocess.run(ab_cmd, check=False)
+        if ab_res.returncode == 75:
+            print("[pause] Phase A+B 子进程已安全暂停并落盘，主进程优雅退出。", flush=True)
+            sys.exit(75)
         if ab_res.returncode != 0:
             raise RuntimeError(f"Phase A+B 子进程失败（退出码 {ab_res.returncode}）")
         phase_c_mode = True
@@ -2856,6 +2866,16 @@ def main() -> None:
     )
     if any_to_process or phase_c_mode or existing_state.get("status") != "complete":
         persist(status="running")
+
+    class _GracefulPause(Exception):
+        pass
+
+    def _hot_check_runtime(stage_label: str) -> dict:
+        prof = apply_runtime_profile_to_env(ROOT)
+        if check_pause_flag(root=ROOT):
+            print(f"[pause] 检测到 pause.flag，在 {stage_label} 安全落盘退出...", flush=True)
+            raise _GracefulPause(stage_label)
+        return prof.get("effective") or {}
     ground_truth_all = load_ground_truth_benchmarks(ROOT)
     url_map = catalog_scene_urls(conn)
     decisions = load_decision_map(Path(args.decisions))
@@ -3220,7 +3240,10 @@ def main() -> None:
                     _torch_mod.cuda.empty_cache()
             except Exception:
                 pass
-            time.sleep(0.20)
+            eff_now = _hot_check_runtime(f"phase_a:{task_id}")
+            sleep_s = max(0.0, float(eff_now.get("phase_a_sleep_ms", 600)) / 1000.0)
+            if sleep_s > 0:
+                time.sleep(sleep_s)
 
         # Phase B：卸载 Phase A 的 ONNX/LoFTR 显存与大体积缓存后，单次加载 Qwen3-VL-Reranker-2B 对 Top-15 做 Cross-Attention 精排
         if not phase_c_mode:
@@ -3264,6 +3287,7 @@ def main() -> None:
                         if len(vlm_pending) <= 25 or r_idx % 5 == 0 or r_idx == len(vlm_pending):
                             persist(status="running")
                             print(f"[Rerank {r_idx}/{len(vlm_pending)}] {tid} best={(row_entry.get('best') or {}).get('scene_id')} rr={(row_entry.get('best') or {}).get('qwen_rerank_score')}", flush=True)
+                        _hot_check_runtime(f"phase_b:{tid}")
                 else:
                     for tid, _ in vlm_pending:
                         row_entry = results_by_id[tid]
@@ -3334,27 +3358,46 @@ def main() -> None:
 
                 isolate_map = dict(vlm_pending)
                 done_vlm = 0
-                with ThreadPoolExecutor(max_workers=vlm_workers) as pool:
-                    futs = {pool.submit(_run_vlm_one, tid): tid for tid, _ in vlm_pending}
-                    for fut in as_completed(futs):
-                        tid = futs[fut]
-                        done_vlm += 1
+
+                def _record_9b_result(tid: str, vlm_res: dict) -> None:
+                    nonlocal done_vlm
+                    done_vlm += 1
+                    results_by_id[tid] = apply_vlm_judgment(
+                        results_by_id[tid], vlm_res, has_isolate=isolate_map.get(tid, False)
+                    )
+                    results_by_id[tid]["updated_at_utc"] = utc_now()
+                    persist(status="running")
+                    v_meta = results_by_id[tid].get("vlm") or {}
+                    print(
+                        f"[VLM {done_vlm}/{len(vlm_pending)}] {tid} -> {results_by_id[tid]['stage']} "
+                        f"({v_meta.get('verdict')} conf={v_meta.get('confidence')} cached={bool(v_meta.get('_cached'))})",
+                        flush=True,
+                    )
+                    _hot_check_runtime(f"phase_c_9b:{tid}")
+
+                if vlm_workers <= 1:
+                    for tid, _ in vlm_pending:
                         try:
-                            _, vlm_res = fut.result()
+                            _, vlm_res = _run_vlm_one(tid)
                         except Exception as exc:
                             vlm_res = {"source": "vlm_error", "verdict": "UNCERTAIN", "error": str(exc)}
-                        results_by_id[tid] = apply_vlm_judgment(
-                            results_by_id[tid], vlm_res, has_isolate=isolate_map.get(tid, False)
-                        )
-                        results_by_id[tid]["updated_at_utc"] = utc_now()
-                        if done_vlm % 5 == 0 or done_vlm == len(vlm_pending):
-                            persist(status="running")
-                        v_meta = results_by_id[tid].get("vlm") or {}
-                        print(
-                            f"[VLM {done_vlm}/{len(vlm_pending)}] {tid} -> {results_by_id[tid]['stage']} "
-                            f"({v_meta.get('verdict')} conf={v_meta.get('confidence')} cached={bool(v_meta.get('_cached'))})",
-                            flush=True,
-                        )
+                        _record_9b_result(tid, vlm_res)
+                else:
+                    pool = ThreadPoolExecutor(max_workers=vlm_workers)
+                    try:
+                        futs = {pool.submit(_run_vlm_one, tid): tid for tid, _ in vlm_pending}
+                        for fut in as_completed(futs):
+                            tid = futs[fut]
+                            try:
+                                _, vlm_res = fut.result()
+                            except Exception as exc:
+                                vlm_res = {"source": "vlm_error", "verdict": "UNCERTAIN", "error": str(exc)}
+                            _record_9b_result(tid, vlm_res)
+                    except _GracefulPause:
+                        pool.shutdown(wait=False, cancel_futures=True)
+                        raise
+                    finally:
+                        pool.shutdown(wait=False, cancel_futures=True)
 
                 # Precision-Max 级联复核：9B 初审处于 UNCERTAIN / 置信区间模糊 / 冲突时升级 35B-Heretic 终审
                 if args.precision_max and vlm_client.config and vlm_client.config.provider == "local":
@@ -3393,6 +3436,7 @@ def main() -> None:
                                 f"({hv.get('verdict')} conf={hv.get('confidence')})",
                                 flush=True,
                             )
+                            _hot_check_runtime(f"phase_c_35b:{tid}")
                         vlm_client.switch_tier("standard")
         reclassified = reclassify_confidence(results_by_id)
         if reclassified:
@@ -3418,6 +3462,9 @@ def main() -> None:
         pending = [row for row in results_by_id.values()
                    if row.get("stage") not in TERMINAL_STAGES | RETRY_STAGES]
         persist(status="complete" if not pending else "partial")
+    except _GracefulPause:
+        persist(status="paused")
+        sys.exit(75)
     except Exception:
         persist(status="error")
         raise

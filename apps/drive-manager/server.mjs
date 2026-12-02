@@ -32,7 +32,7 @@ import {
   runFullDedupAudit,
 } from '../../scripts/lib/drive-dedup.mjs';
 import { createDownloadsBackend } from '../../scripts/lib/pikpak-downloads.mjs';
-import { readCli } from '../../scripts/lib/pikpak-cli.mjs';
+import { handlePikPakAuthRoutes, isAuthError, readCli } from '../../scripts/lib/pikpak-cli.mjs';
 import { buildArchiveName, createNameParser, parseName } from '../../scripts/lib/name-parse.mjs';
 import { runAutopilot, syncLiveCloudTree } from '../../scripts/cloud-autopilot.mjs';
 import { checkServicesStatus, ensureWorkspaceServices, handleUiPrefsRequest, serveSharedAsset } from '../../scripts/lib/workspace-services.mjs';
@@ -190,6 +190,57 @@ export async function createDriveManagerServer({
     writeLock = run.catch(() => {});
     return run;
   };
+
+  // P2-1: In-memory async job tracker for long-running serial organize / batch isolate
+  const jobs = new Map();
+  let jobSeq = 0;
+  function createJob(type, total) {
+    const id = `job_${Date.now().toString(36)}_${++jobSeq}`;
+    const job = {
+      id,
+      type,
+      status: 'running',
+      total,
+      completed: 0,
+      succeeded: 0,
+      failed: 0,
+      skipped: 0,
+      current_item: '',
+      cancelled: false,
+      results: [],
+      errors: [],
+      failed_items: [],
+      started_at: new Date().toISOString(),
+      finished_at: null,
+    };
+    jobs.set(id, job);
+    if (jobs.size > 50) {
+      const oldest = jobs.keys().next().value;
+      if (oldest) jobs.delete(oldest);
+    }
+    return job;
+  }
+
+  function applyKeeperOverride(groupRow, keeperOverrideId) {
+    if (!groupRow || !keeperOverrideId) return groupRow;
+    try {
+      const ev = JSON.parse(groupRow.evidence_json || '{}');
+      const oldKeeper = ev.keeper;
+      const targets = Array.isArray(ev.targets) ? ev.targets : [];
+      const picked = targets.find(t => String(t.file_id) === String(keeperOverrideId));
+      if (oldKeeper && picked) {
+        ev.keeper = picked;
+        ev.targets = [oldKeeper, ...targets.filter(t => String(t.file_id) !== String(keeperOverrideId))];
+        ev.keeper_overridden_by_user = true;
+        const nextJson = JSON.stringify(ev);
+        const nowIso = new Date().toISOString();
+        driveDb.prepare('UPDATE dedup_groups SET keep_file_id = ?, evidence_json = ?, updated_at = ? WHERE group_id = ?')
+          .run(String(picked.file_id), nextJson, nowIso, groupRow.group_id);
+        return { ...groupRow, keep_file_id: String(picked.file_id), evidence_json: nextJson, evidence: ev };
+      }
+    } catch { /* fallback to original groupRow */ }
+    return groupRow;
+  }
 
   function buildOverview() {
     const counts = driveDb.prepare(`
@@ -428,6 +479,9 @@ export async function createDriveManagerServer({
         playUrl = raw?.play_url || raw?.file?.play_url || '';
       }
     } catch (err) {
+      if (isAuthError(err)) {
+        return json(res, 200, { ok: false, error: err.code || 'UNAUTHENTICATED', auth_required: true });
+      }
       return json(res, 200, { ok: false, error: err.code || err.message || 'CLI_PLAY_FAILED' });
     }
     if (!playUrl || !/^https?:\/\//i.test(playUrl)) {
@@ -467,6 +521,12 @@ export async function createDriveManagerServer({
       });
       return json(res, 200, { ok: true, ...syncRes });
     } catch (err) {
+      if (isAuthError(err)) {
+        return fail(res, 401, err.code || 'UNAUTHENTICATED', {
+          auth_required: true,
+          hint: 'PikPak CLI 未登录或会话已过期，请在浏览器完成授权后自动重试。',
+        });
+      }
       return fail(res, 500, String(err.message || err));
     }
   }
@@ -551,7 +611,11 @@ export async function createDriveManagerServer({
     const groupId = String(body?.group_id || '').trim();
     const requestedIds = Array.isArray(body?.file_ids) ? body.file_ids.map(String) : [];
     const level = String(body?.level || 'L1').toUpperCase();
-    const groupRow = groupId ? driveDb.prepare('SELECT * FROM dedup_groups WHERE group_id = ?').get(groupId) : null;
+    let groupRow = groupId ? driveDb.prepare('SELECT * FROM dedup_groups WHERE group_id = ?').get(groupId) : null;
+    const keeperOverrideId = String(body?.keeper_file_id || '').trim();
+    if (groupRow && keeperOverrideId) {
+      groupRow = applyKeeperOverride(groupRow, keeperOverrideId);
+    }
     let targetIds;
     try {
       targetIds = validateGroupIsolation({ groupRow, requestedIds });
@@ -607,8 +671,11 @@ export async function createDriveManagerServer({
     }
     if (!selectedGroups.length) return json(res, 200, { ok: true, isolated_groups: 0, isolated_files: 0, results: [] });
 
+    const keeperOverrides = (body?.keeper_overrides && typeof body.keeper_overrides === 'object') ? body.keeper_overrides : {};
     const validated = [];
-    for (const g of selectedGroups) {
+    for (let g of selectedGroups) {
+      const ovId = keeperOverrides[g.group_id];
+      if (ovId) g = applyKeeperOverride(g, String(ovId));
       try {
         const targetIds = validateGroupIsolation({ groupRow: g });
         validated.push({ groupRow: g, targetIds, level: g.level || 'L1' });
@@ -619,6 +686,42 @@ export async function createDriveManagerServer({
 
     const b = getBackend();
     const now = new Date().toISOString();
+    if (body?.async === true) {
+      const job = createJob('isolate_batch', validated.length);
+      withSerialWrite(async () => {
+        let isolatedFiles = 0;
+        for (const item of validated) {
+          if (job.cancelled) break;
+          job.current_item = item.groupRow.group_id;
+          try {
+            const itemRes = await isolateTargetsSerial(b, { ...item, now });
+            const isoCnt = itemRes.filter(r => r.status === 'isolated').length;
+            isolatedFiles += isoCnt;
+            job.succeeded += 1;
+            job.results.push({ group_id: item.groupRow.group_id, status: 'isolated', files: itemRes });
+          } catch (err) {
+            const msg = String(err?.message || err);
+            job.failed += 1;
+            job.errors.push({ id: item.groupRow.group_id, error: msg });
+            job.failed_items.push({ group_id: item.groupRow.group_id });
+            job.results.push({ group_id: item.groupRow.group_id, status: 'error', error: msg });
+          }
+          job.completed += 1;
+        }
+        if (isolatedFiles > 0) setMeta(driveDb, 'cloud_links_updated_at', new Date().toISOString());
+        job.current_item = '';
+        job.isolated_groups = job.succeeded;
+        job.isolated_files = isolatedFiles;
+        job.status = job.cancelled ? 'cancelled' : (job.failed > 0 ? 'partial' : 'done');
+        job.finished_at = new Date().toISOString();
+      }).catch(err => {
+        job.status = 'error';
+        job.errors.push({ id: 'job', error: String(err?.message || err) });
+        job.finished_at = new Date().toISOString();
+      });
+      return json(res, 202, { ok: true, async: true, job_id: job.id, job });
+    }
+
     const results = [];
     let isolatedGroups = 0;
     let isolatedFiles = 0;
@@ -707,55 +810,95 @@ export async function createDriveManagerServer({
     if (!items.length) return fail(res, 400, 'items required');
     const b = getBackend();
     const now = new Date().toISOString();
-    const results = [];
 
+    const executeOne = async (item) => {
+      const fid = String(item?.file_id || '').trim();
+      const targetName = String(item?.target_name || '').trim();
+      const targetDir = String(item?.target_dir || '').replace(/^\/+|\/+$/g, '');
+      if (!fid || !targetName || !targetDir) return { file_id: fid, status: 'skipped_invalid' };
+      const row = driveDb.prepare('SELECT * FROM cloud_files WHERE file_id = ?').get(fid);
+      if (!row) return { file_id: fid, status: 'missing' };
+      if (isProtectedPath(row.path)) return { file_id: fid, status: 'skipped_protected' };
+
+      const folderId = await ensureFolderPath(b, targetDir.split('/').filter(Boolean));
+      if (targetName !== row.name) {
+        await b.rename(fid, targetName);
+      }
+      await b.moveMany([fid], folderId);
+      const afterRaw = await b.getRaw(fid).catch(() => null);
+      const moved = afterRaw?.file || afterRaw || null;
+      const readbackOk = Boolean(
+        moved && String(moved.parent_id || '') === folderId && moved.name === targetName
+      );
+      if (!readbackOk) throw new Error(`ORGANIZE_READBACK_FAILED:${fid}`);
+
+      const newPath = `${targetDir}/${targetName}`;
+      const ts = new Date().toISOString();
+      upsertCloudFile(driveDb, {
+        ...row,
+        parent_id: folderId,
+        name: targetName,
+        path: newPath,
+        trashed: false,
+        updated_at: ts,
+        verified_at: ts,
+      }, { now: ts });
+      appendOpsLog(driveDb, {
+        source: 'drive-manager:8792',
+        action: 'organize_rename_move',
+        fileId: fid,
+        before: { name: row.name, path: row.path, parent_id: row.parent_id },
+        after: { name: targetName, path: newPath, parent_id: folderId },
+        readbackOk: true,
+        now: ts,
+      });
+      return { file_id: fid, status: 'organized', new_path: newPath };
+    };
+
+    if (body?.async === true) {
+      const continueOnError = body?.continue_on_error !== false;
+      const job = createJob('organize_execute', items.length);
+      withSerialWrite(async () => {
+        for (const item of items) {
+          if (job.cancelled) break;
+          job.current_item = String(item?.target_name || item?.file_id || '');
+          try {
+            const r = await executeOne(item);
+            if (r.status === 'organized') job.succeeded += 1;
+            else job.skipped += 1;
+            job.results.push(r);
+          } catch (err) {
+            const msg = String(err?.message || err);
+            job.failed += 1;
+            job.errors.push({ id: item?.file_id || '', label: item?.target_name || item?.file_id || '', error: msg });
+            job.failed_items.push(item);
+            job.results.push({ file_id: item?.file_id || '', status: 'error', error: msg });
+            if (!continueOnError) break;
+          }
+          job.completed += 1;
+        }
+        if (job.succeeded > 0) setMeta(driveDb, 'cloud_links_updated_at', new Date().toISOString());
+        job.current_item = '';
+        job.status = job.cancelled ? 'cancelled' : (job.failed > 0 ? 'partial' : 'done');
+        job.finished_at = new Date().toISOString();
+      }).catch(err => {
+        job.status = 'error';
+        job.errors.push({ id: 'job', error: String(err?.message || err) });
+        job.finished_at = new Date().toISOString();
+      });
+      return json(res, 202, { ok: true, async: true, job_id: job.id, job });
+    }
+
+    const results = [];
     let errorMessage = null;
     await withSerialWrite(async () => {
       for (const item of items) {
-        const fid = String(item?.file_id || '').trim();
-        const targetName = String(item?.target_name || '').trim();
-        const targetDir = String(item?.target_dir || '').replace(/^\/+|\/+$/g, '');
-        if (!fid || !targetName || !targetDir) continue;
-        const row = driveDb.prepare('SELECT * FROM cloud_files WHERE file_id = ?').get(fid);
-        if (!row) { results.push({ file_id: fid, status: 'missing' }); continue; }
-        if (isProtectedPath(row.path)) { results.push({ file_id: fid, status: 'skipped_protected' }); continue; }
-
         try {
-          const folderId = await ensureFolderPath(b, targetDir.split('/').filter(Boolean));
-          if (targetName !== row.name) {
-            await b.rename(fid, targetName);
-          }
-          await b.moveMany([fid], folderId);
-          const afterRaw = await b.getRaw(fid).catch(() => null);
-          const moved = afterRaw?.file || afterRaw || null;
-          const readbackOk = Boolean(
-            moved && String(moved.parent_id || '') === folderId && moved.name === targetName
-          );
-          if (!readbackOk) throw new Error(`ORGANIZE_READBACK_FAILED:${fid}`);
-
-          const newPath = `${targetDir}/${targetName}`;
-          upsertCloudFile(driveDb, {
-            ...row,
-            parent_id: folderId,
-            name: targetName,
-            path: newPath,
-            trashed: false,
-            updated_at: now,
-            verified_at: now,
-          }, { now });
-          appendOpsLog(driveDb, {
-            source: 'drive-manager:8792',
-            action: 'organize_rename_move',
-            fileId: fid,
-            before: { name: row.name, path: row.path, parent_id: row.parent_id },
-            after: { name: targetName, path: newPath, parent_id: folderId },
-            readbackOk: true,
-            now,
-          });
-          results.push({ file_id: fid, status: 'organized', new_path: newPath });
+          const r = await executeOne(item);
+          if (r.status !== 'skipped_invalid') results.push(r);
         } catch (err) {
           errorMessage = String(err?.message || err);
-          results.push({ file_id: fid, status: 'error', error: errorMessage });
+          results.push({ file_id: String(item?.file_id || ''), status: 'error', error: errorMessage });
           break;
         }
       }
@@ -874,10 +1017,15 @@ export async function createDriveManagerServer({
     return json(res, 200, { ok: true, results });
   }
 
+  let foldersCache = null;
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
     const pathname = url.pathname;
     if (handleUiPrefsRequest(root, req, res, pathname)) return;
+    if (await handlePikPakAuthRoutes(req, res, pathname, { localWriteAllowed })) return;
+    if (req.method === 'POST' && (pathname === '/api/sync-folder' || pathname === '/api/organize/execute' || pathname === '/api/dedup/isolate' || pathname === '/api/dedup/isolate-batch' || pathname === '/api/trash/restore' || pathname === '/api/trash/purge')) {
+      foldersCache = null;
+    }
 
     try {
       if (req.method === 'GET' && pathname === '/api/health') {
@@ -888,6 +1036,39 @@ export async function createDriveManagerServer({
       }
       if (req.method === 'GET' && pathname === '/api/browse') {
         return json(res, 200, queryBrowse(url));
+      }
+      if (req.method === 'GET' && pathname === '/api/folders') {
+        const nowTs = Date.now();
+        if (foldersCache && (nowTs - foldersCache.ts) < 15000) {
+          return json(res, 200, { ok: true, folders: foldersCache.folders, cached: true });
+        }
+        const rows = driveDb.prepare(`
+          SELECT path, kind, COALESCE(size, 0) AS size
+          FROM cloud_files
+          WHERE trashed = 0 AND path IS NOT NULL AND path != ''
+        `).all();
+        const treeMap = new Map();
+        for (const r of rows) {
+          const parts = String(r.path || '').split('/').filter(Boolean);
+          if (!parts.length) continue;
+          const depthMax = r.kind === 'folder' ? Math.min(3, parts.length) : Math.min(3, parts.length - 1);
+          for (let d = 1; d <= depthMax; d++) {
+            const p = parts.slice(0, d).join('/');
+            let node = treeMap.get(p);
+            if (!node) {
+              node = { path: p, name: parts[d - 1], depth: d, parent: d > 1 ? parts.slice(0, d - 1).join('/') : '', count: 0, bytes: 0 };
+              treeMap.set(p, node);
+            }
+            if (r.kind === 'file') {
+              node.count += 1;
+              node.bytes += Number(r.size || 0);
+            }
+          }
+        }
+        const folders = [...treeMap.values()].sort((a, b) => a.depth - b.depth || b.bytes - a.bytes || a.name.localeCompare(b.name));
+        const sliced = folders.slice(0, 420);
+        foldersCache = { ts: Date.now(), folders: sliced };
+        return json(res, 200, { ok: true, folders: sliced });
       }
       if (req.method === 'GET' && pathname === '/api/dedup') {
         const level = url.searchParams.get('level') || null;
@@ -924,10 +1105,39 @@ export async function createDriveManagerServer({
           }
           return true;
         });
+        const sortBy = String(url.searchParams.get('sort') || 'reclaim_desc').trim();
+        if (sortBy === 'reclaim_asc') {
+          filtered.sort((a, b) => (Number(a.reclaimable_bytes) || 0) - (Number(b.reclaimable_bytes) || 0));
+        } else if (sortBy === 'count_desc') {
+          filtered.sort((a, b) => ((b.evidence?.targets?.length || 0) - (a.evidence?.targets?.length || 0)) || ((Number(b.reclaimable_bytes) || 0) - (Number(a.reclaimable_bytes) || 0)));
+        } else {
+          filtered.sort((a, b) => (Number(b.reclaimable_bytes) || 0) - (Number(a.reclaimable_bytes) || 0));
+        }
         const total = filtered.length;
         const totalPages = Math.max(1, Math.ceil(total / pageSize));
         const safePage = Math.min(page, totalPages);
         const totalReclaimable = filtered.reduce((sum, g) => sum + (Number(g.reclaimable_bytes) || 0), 0);
+        const statusGroups = listDedupGroups(driveDb, {
+          level: null,
+          status: status === 'all' ? null : status,
+        });
+        const levelTotals = {
+          all: { count: 0, bytes: 0 },
+          L1: { count: 0, bytes: 0 },
+          L2: { count: 0, bytes: 0 },
+          L3: { count: 0, bytes: 0 },
+          L4: { count: 0, bytes: 0 },
+        };
+        for (const sg of statusGroups) {
+          const lv = String(sg.level || '').toUpperCase();
+          const b = Number(sg.reclaimable_bytes) || 0;
+          levelTotals.all.count += 1;
+          levelTotals.all.bytes += b;
+          if (levelTotals[lv]) {
+            levelTotals[lv].count += 1;
+            levelTotals[lv].bytes += b;
+          }
+        }
         return json(res, 200, {
           ok: true,
           total,
@@ -936,9 +1146,30 @@ export async function createDriveManagerServer({
           total_pages: totalPages,
           safe_auto_groups: safeAutoGroups,
           total_reclaimable_bytes: totalReclaimable,
+          level_totals: levelTotals,
           subtypes: subtypesMap,
           groups: filtered.slice((safePage - 1) * pageSize, safePage * pageSize),
         });
+      }
+      if (req.method === 'GET' && pathname === '/api/actors') {
+        const names = new Set();
+        try {
+          const rows = driveDb.prepare("SELECT DISTINCT path FROM cloud_files WHERE trashed = 0 AND path LIKE 'Actress/%'").all();
+          for (const r of rows) {
+            const parts = String(r.path || '').split('/');
+            if (parts[1] && parts[1] !== 'Unknown') names.add(parts[1]);
+          }
+        } catch { /* ignore */ }
+        try {
+          const exDb = getExplorerDb();
+          if (exDb) {
+            try {
+              const aRows = exDb.prepare('SELECT DISTINCT name FROM actors ORDER BY name LIMIT 600').all();
+              for (const a of aRows) if (a.name) names.add(String(a.name));
+            } catch { /* schema may differ */ } finally { exDb.close(); }
+          }
+        } catch { /* ignore */ }
+        return json(res, 200, { ok: true, actors: [...names].sort((a, b) => a.localeCompare(b)) });
       }
       if (req.method === 'POST' && pathname === '/api/dedup/audit') {
         if (!localWriteAllowed(req)) return fail(res, 403, 'local same-origin request required');
@@ -955,6 +1186,31 @@ export async function createDriveManagerServer({
       }
       if (req.method === 'POST' && pathname === '/api/dedup/isolate-batch') {
         return await handleIsolateBatch(req, res);
+      }
+      if (req.method === 'POST' && pathname === '/api/dedup/swap-keeper') {
+        if (!localWriteAllowed(req)) return fail(res, 403, 'local same-origin request required');
+        const body = await readJsonBody(req);
+        const groupId = String(body?.group_id || '').trim();
+        const keeperFileId = String(body?.keeper_file_id || '').trim();
+        if (!groupId || !keeperFileId) return fail(res, 400, 'group_id and keeper_file_id required');
+        const existing = driveDb.prepare('SELECT * FROM dedup_groups WHERE group_id = ?').get(groupId);
+        if (!existing) return fail(res, 404, 'dedup group not found');
+        const updated = applyKeeperOverride(existing, keeperFileId);
+        return json(res, 200, { ok: true, group: parseGroupRow(updated) });
+      }
+      if (req.method === 'GET' && pathname.startsWith('/api/jobs/')) {
+        const jobId = pathname.slice('/api/jobs/'.length).trim();
+        const job = jobs.get(jobId);
+        if (!job) return fail(res, 404, 'job not found');
+        return json(res, 200, { ok: true, job });
+      }
+      if (req.method === 'POST' && /^\/api\/jobs\/[^/]+\/cancel$/.test(pathname)) {
+        if (!localWriteAllowed(req)) return fail(res, 403, 'local same-origin request required');
+        const jobId = pathname.split('/')[3];
+        const job = jobs.get(jobId);
+        if (!job) return fail(res, 404, 'job not found');
+        job.cancelled = true;
+        return json(res, 200, { ok: true, job });
       }
       if (req.method === 'POST' && pathname === '/api/dedup/dismiss') {
         if (!localWriteAllowed(req)) return fail(res, 403, 'local same-origin request required');
@@ -1000,12 +1256,12 @@ export async function createDriveManagerServer({
         return json(res, 200, { ok: true, items: listOpsLog(driveDb, { limit }) });
       }
       if (req.method === 'GET' && pathname === '/api/services-status') {
-        return json(res, 200, { ok: true, services: await checkServicesStatus([8790, 8791, 8792]) });
+        return json(res, 200, { ok: true, services: await checkServicesStatus([8790, 8791, 8792, 8793]) });
       }
       if (req.method === 'POST' && pathname === '/api/ensure-services') {
         if (!localWriteAllowed(req)) return fail(res, 403, 'local same-origin request required');
         const body = await readJsonBody(req).catch(() => ({}));
-        const targets = Array.isArray(body?.targets) ? body.targets : [8790, 8791];
+        const targets = Array.isArray(body?.targets) ? body.targets : [8790, 8791, 8793];
         const services = await ensureWorkspaceServices({ root, targets });
         return json(res, 200, { ok: true, services });
       }

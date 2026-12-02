@@ -807,6 +807,13 @@ class VLMJudgeClient:
                 msg = choice.get("message") or {}
                 text = msg.get("content") or ""
                 parsed = _extract_json_obj(text)
+                if self.config.provider == "local":
+                    try:
+                        cooldown_ms = float(os.environ.get("LOCAL_VLM_COOLDOWN_MS", "350"))
+                        if cooldown_ms > 0:
+                            time.sleep(cooldown_ms / 1000.0)
+                    except Exception:
+                        pass
                 return parsed, (body.get("usage") or {}), dt
             except Exception as exc:
                 last_err = exc

@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
- * Unified one-click workspace launcher for all three local apps:
+ * Unified one-click workspace launcher for Provenance Studio:
  * - 8790 My Twitter 视觉匹配工作台
  * - 8791 Mike 片库检索
  * - 8792 PikPak 网盘管家
+ * - 8793 本地任务与资源监视器
+ * - 8789 Provenance Studio 统一保活工作台 (唯一自动打开的浏览器入口)
  */
 import './lib/cache-paths.mjs';
 import { spawn, spawnSync } from 'node:child_process';
@@ -16,6 +18,17 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const noOpen = process.argv.includes('--no-open');
 const noBatch = process.argv.includes('--no-batch');
 const detachMode = process.argv.includes('--detach');
+const SHELL_PORT = Number(process.env.STUDIO_SHELL_PORT || 8789);
+const SHELL_URL = `http://127.0.0.1:${SHELL_PORT}/`;
+
+console.log('====================================================================');
+console.log(' Provenance Studio 一键统一工作台启动器');
+console.log(`   - 127.0.0.1:${SHELL_PORT}  统一保活壳层（唯一浏览器入口）`);
+console.log(`   - 127.0.0.1:${Number(process.env.WORKBENCH_PORT || 8790)}  My Twitter 视觉匹配工作台`);
+console.log(`   - 127.0.0.1:${Number(process.env.EXPLORER_PORT || 8791)}  Mike 片库检索`);
+console.log(`   - 127.0.0.1:${Number(process.env.DRIVE_MANAGER_PORT || 8792)}  PikPak 网盘管家`);
+console.log(`   - 127.0.0.1:${Number(process.env.TASK_MONITOR_PORT || 8793)}  任务与资源监视器`);
+console.log('====================================================================');
 
 const SERVICES = [
   {
@@ -41,6 +54,22 @@ const SERVICES = [
     url: `http://127.0.0.1:${Number(process.env.DRIVE_MANAGER_PORT || 8792)}/`,
     script: path.join(ROOT, 'apps', 'drive-manager', 'server.mjs'),
     args: ['--port', String(Number(process.env.DRIVE_MANAGER_PORT || 8792))],
+  },
+  {
+    name: '8793 任务与资源监视器',
+    port: Number(process.env.TASK_MONITOR_PORT || 8793),
+    healthPath: '/api/health',
+    url: `http://127.0.0.1:${Number(process.env.TASK_MONITOR_PORT || 8793)}/`,
+    script: path.join(ROOT, 'scripts', 'task-monitor-server.mjs'),
+    args: ['--port', String(Number(process.env.TASK_MONITOR_PORT || 8793)), '--no-open'],
+  },
+  {
+    name: `${SHELL_PORT} Provenance Studio 统一工作台`,
+    port: SHELL_PORT,
+    healthPath: '/api/health',
+    url: SHELL_URL,
+    script: path.join(ROOT, 'apps', 'studio-shell', 'server.mjs'),
+    args: ['--port', String(SHELL_PORT)],
   },
 ];
 
@@ -123,7 +152,7 @@ function shutdownAll(exitCode = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   if (!detachMode && children.length) {
-    console.log('\n正在停止全部三端服务...');
+    console.log('\n正在停止全部托管服务 (8789 / 8790 / 8791 / 8792 / 8793)...');
     for (const { child } of children) {
       if (child?.pid && child.exitCode === null) killProcessTree(child.pid);
     }
@@ -173,18 +202,17 @@ for (const svc of SERVICES) {
 }
 
 if (!noOpen) {
-  for (const svc of SERVICES) {
-    openBrowser(svc.url);
-  }
+  openBrowser(SHELL_URL);
 }
 
 if (detachMode) {
-  if (!noOpen) console.log('\n全部三端服务（8790 工作台 / 8791 片库检索 / 8792 网盘管家）已在后台启动并打开浏览器标签。');
+  if (!noOpen) console.log(`\n全套服务（8789 壳层 + 8790 / 8791 / 8792 / 8793）已在后台启动，已打开统一入口：${SHELL_URL}`);
 } else {
   console.log('\n====================================================================');
-  console.log(' 全部三端服务（8790 / 8791 / 8792）已由当前命令行窗口托管运行：');
+  console.log(` 统一工作台已就绪：${SHELL_URL}`);
+  console.log(' 全部服务（8789 / 8790 / 8791 / 8792 / 8793）已由当前命令行窗口托管：');
   console.log(' - 关闭网页标签页不会停止服务');
-  console.log(' - 关闭此黑色命令行窗口（或按 Ctrl+C）将立即停止全部三端服务');
+  console.log(' - 关闭此命令行窗口（或按 Ctrl+C）将优雅停止全部托管服务');
   console.log('====================================================================');
   await new Promise(resolve => {
     const alive = () => children.some(({ child }) => child.exitCode === null);

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-app="8792">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -20,10 +20,11 @@
     <button class="tab" data-tab="trash"><span class="v8-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14"/></svg></span>回收站</button>
   </nav>
   <div class="v7-svc-links">
-    <nav class="v8-switcher" aria-label="三端工作区">
-      <a class="v7-svc-pill" data-svc-port="8790" href="http://127.0.0.1:8790/" target="_blank" rel="noopener"><span class="v7-dot" id="dot8790"></span>工作台</a>
-      <a class="v7-svc-pill" data-svc-port="8791" href="http://127.0.0.1:8791/" target="_blank" rel="noopener"><span class="v7-dot" id="dot8791"></span>片库检索</a>
+    <nav class="v8-switcher" aria-label="四端工作区">
+      <a class="v7-svc-pill" data-svc-port="8790" data-same-tab="1" href="http://127.0.0.1:8790/"><span class="v7-dot" id="dot8790"></span>工作台</a>
+      <a class="v7-svc-pill" data-svc-port="8791" data-same-tab="1" href="http://127.0.0.1:8791/"><span class="v7-dot" id="dot8791"></span>片库检索</a>
       <span class="v7-svc-pill active"><span class="v7-dot up" id="dot8792"></span>网盘管家</span>
+      <a class="v7-svc-pill svc-link" data-svc-port="8793" data-same-tab="1" href="http://127.0.0.1:8793/"><span class="v7-dot" id="dot8793"></span>任务监视</a>
     </nav>
     <button id="launchAllServicesBtn" type="button" class="v8-launch-pill all-online" title="探活并拉起未启动服务"><span class="v8-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/></svg></span><span class="v8-launch-label">唤醒</span></button>
     <button type="button" class="v8-cmdk-trigger" data-v8-cmdk-open title="跨端快速切换与搜索 (Ctrl+K)"><span class="v8-cmdk-label">快搜</span><kbd>Ctrl K</kbd></button>
@@ -32,53 +33,101 @@
 </header>
 
 <main class="container">
-  <div class="dm-overview-bar">
-    <span id="overviewPill" class="dm-kpi tabular-nums">加载中…</span>
-    <span id="snapshotPill" class="pill" title="本地云盘快照更新时间">快照：-</span>
-  </div>
+  <section class="dm-kpi-grid" aria-label="云盘概览指标">
+    <div class="kpi-card kpi-action" id="kpiCardBrowse" title="点击切换到目录浏览全部文件">
+      <div class="kpi-label">活跃文件总数</div>
+      <div class="kpi-value tabular-nums" id="kpiFiles">—</div>
+      <div class="kpi-sub tabular-nums" id="overviewPill">加载中…</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">云盘总占用</div>
+      <div class="kpi-value tabular-nums" id="kpiBytes">—</div>
+      <div class="kpi-sub">已建立本地索引</div>
+    </div>
+    <div class="kpi-card kpi-action" id="kpiCardTrash" title="点击打开隔离区与审计日志">
+      <div class="kpi-label">隔离区 (_trash)</div>
+      <div class="kpi-value tabular-nums" id="kpiTrashed">—</div>
+      <div class="kpi-sub">可随时还原或清除</div>
+    </div>
+    <div class="kpi-card kpi-action" id="kpiCardSync" title="点击同步当前目录">
+      <div class="kpi-label">本地快照状态</div>
+      <div class="kpi-value kpi-value-sm"><span id="snapshotPill" class="pill" title="本地云盘快照更新时间">快照：-</span></div>
+      <div class="kpi-sub" id="kpiSnapHint">支持按目录实时增量同步</div>
+    </div>
+  </section>
 
+  <div id="dmLiveProgress" class="dm-live-progress" hidden></div>
   <section id="panel-browse" class="panel active">
     <div class="toolbar">
-      <div class="toolbar-top">
-        <div class="root-chips" id="rootChips"></div>
+      <div class="toolbar-top" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <button type="button" id="dmTreeToggleBtn" class="btn small secondary" title="折叠 / 展开左侧目录树导航">目录树</button>
+        <div class="root-chips" id="rootChips" style="flex:1;min-width:0"></div>
       </div>
       <div class="breadcrumbs" id="browseBreadcrumbs"></div>
       <div class="toolbar-split">
         <div class="filters">
-          <input id="browseSearch" type="search" placeholder="搜索文件名 / 路径 / SHA-1… ( / )" style="min-width:240px">
+          <div class="dm-search-box">
+            <span class="dm-search-ico" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+            <input id="browseSearch" type="search" placeholder="搜索文件名 / 路径 / SHA-1… ( / )">
+            <button type="button" id="browseSearchClear" class="dm-search-clear" title="清空关键词" hidden>×</button>
+          </div>
           <input id="browseExt" type="text" placeholder="后缀 (mp4)" style="width:94px">
           <input id="browseMinMb" type="number" min="0" placeholder="最小 MB" style="width:94px">
-          <label class="chk-label"><input id="browseOnlyDup" type="checkbox"> 仅重复</label>
-          <label class="chk-label"><input id="browseOnlyUnstd" type="checkbox"> 待规范</label>
-          <button id="browseRefreshBtn" class="btn">检索</button>
+          <label class="toggle-pill"><input id="browseOnlyDup" type="checkbox"><span>仅重复</span></label>
+          <label class="toggle-pill"><input id="browseOnlyUnstd" type="checkbox"><span>待规范</span></label>
+          <button id="browseRefreshBtn" class="btn secondary">检索</button>
         </div>
         <div class="action-cluster">
-          <button id="syncFolderBtn" class="btn secondary">同步当前目录</button>
-        </div>
-      </div>
-      <div class="sel-bar" id="browseSelBar" hidden>
-        <span class="sel-count tabular-nums" id="browseSelCount">已选 0 项</span>
-        <div class="action-cluster">
-          <button id="sendToOrganizeBtn" class="btn">送入批量整理</button>
-          <button id="clearBrowseSelBtn" class="btn ghost small">取消选择</button>
+          <button id="syncFolderBtn" class="btn">同步当前目录</button>
         </div>
       </div>
       <div class="stats-strip tabular-nums" id="browseStatsBar"></div>
     </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th style="width:36px"><input id="selectAllBrowse" type="checkbox" title="全选本页（支持 Shift 区间连选）"></th>
-            <th class="sortable" data-sort-field="name">文件名 / 路径 ⇅</th>
-            <th class="sortable" data-sort-field="size" style="width:105px">大小 ⇅</th>
-            <th class="sortable" data-sort-field="height" style="width:88px">画质 ⇅</th>
-            <th style="width:260px">状态与片库关联</th>
-            <th style="width:92px">操作</th>
-          </tr>
-        </thead>
-        <tbody id="browseBody"></tbody>
-      </table>
+
+    <div class="sel-bar floating-sel-bar" id="browseSelBar" hidden>
+      <span class="sel-count tabular-nums" id="browseSelCount">已选 0 项</span>
+      <div class="action-cluster">
+        <button id="sendToOrganizeBtn" class="btn small">送入批量整理</button>
+        <button id="clearBrowseSelBtn" class="btn ghost small">取消选择</button>
+      </div>
+    </div>
+
+    <div id="dmStorageViz" class="dm-storage-viz" hidden>
+      <div class="dm-viz-head">
+        <div class="dm-viz-title"><span>存储空间构成</span><span id="dmVizHint" class="muted tabular-nums">点击色段或展开热力树图快速下钻目录</span></div>
+        <button type="button" id="dmTreemapToggleBtn" class="btn ghost small">展开目录热力树图</button>
+      </div>
+      <div id="dmCompBar" class="dm-comp-bar" aria-label="根目录占用构成条"></div>
+      <div id="dmTreemapWrap" class="dm-treemap-wrap" hidden>
+        <svg id="dmTreemapSvg" class="dm-treemap-svg" viewBox="0 0 800 180" role="img" aria-label="目录占用热力树图"></svg>
+      </div>
+    </div>
+
+    <div class="dm-browse-layout" id="dmBrowseLayout">
+      <aside id="dmFolderTreeAside" class="dm-folder-tree" aria-label="云盘目录树导航">
+        <div class="dm-tree-head">
+          <span>目录导航</span>
+          <button type="button" id="dmTreeRootBtn" class="btn ghost small" style="height:22px;padding:0 6px;font-size:11px">全部</button>
+        </div>
+        <div id="dmFolderTreeList" class="dm-tree-list"><div class="muted" style="padding:10px;font-size:12px">加载目录树…</div></div>
+      </aside>
+      <div class="dm-browse-main">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:38px"><input id="selectAllBrowse" type="checkbox" title="全选本页（支持 Shift 区间连选）"></th>
+                <th class="sortable" data-sort-field="name">文件名 / 路径 ⇅</th>
+                <th class="sortable" data-sort-field="size" style="width:110px">大小 ⇅</th>
+                <th class="sortable" data-sort-field="height" style="width:90px">画质 ⇅</th>
+                <th style="width:270px">状态与片库关联</th>
+                <th style="width:92px">操作</th>
+              </tr>
+            </thead>
+            <tbody id="browseBody"></tbody>
+          </table>
+        </div>
+      </div>
     </div>
     <div class="pager" id="browsePager"></div>
   </section>
@@ -86,8 +135,21 @@
   <section id="panel-dedup" class="panel" hidden>
     <div class="toolbar">
       <div class="toolbar-split">
+        <div class="dedup-level-tabs" id="dedupLevelTabs" role="tablist" aria-label="去重级别">
+          <button type="button" class="lvl-tab" data-level="">全部 L1–L4</button>
+          <button type="button" class="lvl-tab active" data-level="L1">L1 完全重复</button>
+          <button type="button" class="lvl-tab" data-level="L2">L2 同场不同画质</button>
+          <button type="button" class="lvl-tab" data-level="L3">L3 片段被覆盖</button>
+          <button type="button" class="lvl-tab" data-level="L4">L4 垃圾空目录</button>
+        </div>
+        <div class="action-cluster">
+          <button id="runAuditBtn" class="btn secondary">重新分析</button>
+          <button id="isolateSafeAutoBtn" class="btn">一键隔离 safe_auto</button>
+        </div>
+      </div>
+      <div class="toolbar-split" style="padding-top:8px;border-top:1px solid var(--line-soft)">
         <div class="filters">
-          <select id="dedupLevel">
+          <select id="dedupLevel" class="sr-only-select" aria-label="去重级别">
             <option value="">全部级别 (L1–L4)</option>
             <option value="L1" selected>L1 物理完全重复 (SHA-1)</option>
             <option value="L2">L2 同场不同分辨率</option>
@@ -109,21 +171,32 @@
           <select id="dedupSubtype">
             <option value="">全部子类型</option>
           </select>
-          <input id="dedupSearch" type="search" placeholder="过滤文件名 / 路径…" style="min-width:180px">
+          <div class="dm-search-box" style="min-width:210px">
+            <span class="dm-search-ico" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+            <input id="dedupSearch" type="search" placeholder="实时过滤文件名 / 路径…">
+            <button type="button" id="dedupSearchClear" class="dm-search-clear" title="清空过滤" hidden>×</button>
+          </div>
         </div>
         <div class="action-cluster">
-          <button id="runAuditBtn" class="btn secondary">重新分析</button>
-          <button id="isolateSafeAutoBtn" class="btn">一键隔离 safe_auto</button>
-        </div>
-      </div>
-      <div class="toolbar-split" style="padding-top:6px;border-top:1px solid var(--line-soft)">
-        <div class="filters">
+          <select id="dedupSort" aria-label="去重排序" title="按可释放空间或冗余数排序">
+            <option value="reclaim_desc" selected>可释放空间 ↓</option>
+            <option value="reclaim_asc">可释放空间 ↑</option>
+            <option value="count_desc">冗余文件数 ↓</option>
+          </select>
+          <button type="button" id="dedupExpandAllBtn" class="btn small secondary" title="一键折叠或展开全部去重卡片">全部折叠</button>
           <label class="chk-label"><input id="selectAllDedup" type="checkbox"> 全选本页</label>
-          <span id="dedupSummaryText" class="muted tabular-nums"></span>
-        </div>
-        <div class="action-cluster">
           <button id="isolateSelectedBtn" class="btn small danger-soft" disabled>隔离所选组</button>
         </div>
+      </div>
+      <div class="stats-strip tabular-nums" style="padding-top:8px;border-top:1px solid var(--line-soft)">
+        <span id="dedupSummaryText" class="muted tabular-nums"></span>
+      </div>
+      <div id="dmReclaimHud" class="dm-reclaim-hud" hidden>
+        <div class="dm-rec-head">
+          <span id="dmReclaimLabel" class="tabular-nums">清理收益模拟</span>
+          <span id="dmReclaimAfter" class="muted tabular-nums"></span>
+        </div>
+        <div class="dm-rec-track"><i id="dmReclaimFill"></i></div>
       </div>
     </div>
     <div id="dedupList" class="dedup-list"></div>
@@ -146,19 +219,35 @@
           <button id="orgExecBtn" class="btn">串行重命名并归档</button>
         </div>
       </div>
-      <div class="toolbar-split" style="padding-top:6px;border-top:1px solid var(--line-soft)">
+      <div class="toolbar-split" style="padding-top:8px;border-top:1px solid var(--line-soft)">
         <div class="filters">
-          <input id="orgBulkDir" type="text" placeholder="批量改写已勾选项的目标目录，如 Actress/Abella Danger" style="min-width:360px">
+          <datalist id="orgActorDatalist"></datalist>
+          <input id="orgBulkDir" type="text" list="orgActorDatalist" placeholder="批量改写已勾选项的目标目录，如 Actress/Abella Danger" style="min-width:360px">
           <button id="orgApplyBulkDirBtn" class="btn secondary small">批量套用目录</button>
         </div>
         <span id="orgSummaryText" class="muted tabular-nums"></span>
+      </div>
+      <div class="org-toolbox" id="orgToolbox">
+        <span class="org-tb-label">批量编辑工具箱</span>
+        <input id="orgFindInput" type="text" placeholder="查找文本或正则…" style="width:155px">
+        <input id="orgReplaceInput" type="text" placeholder="替换为…" style="width:140px">
+        <label class="chk-label"><input id="orgRegexChk" type="checkbox"> 正则</label>
+        <button type="button" id="orgReplaceBtn" class="btn secondary small">替换已勾选</button>
+        <button type="button" id="orgNormResBtn" class="btn secondary small" title="清理重复分辨率并统一为 1080p/2160p/720p 后缀">统一分辨率后缀</button>
+        <button type="button" id="orgUndoBtn" class="btn ghost small" disabled title="撤销上一次批量编辑（查找替换 / 分辨率规范 / 套用目录）">撤销批量编辑</button>
+        <span id="orgConflictBadge" class="badge bad" hidden></span>
+      </div>
+      <div class="org-presets-bar" id="orgRulePresetsBar">
+        <span class="org-tb-label">规则预设库</span>
+        <div id="orgRulePresetsList" class="org-presets-list"></div>
+        <button type="button" id="orgSaveRuleBtn" class="btn ghost small" title="将当前查找/替换规则保存为本地预设">+ 保存当前规则</button>
       </div>
     </div>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
-            <th style="width:36px"><input id="selectAllOrg" type="checkbox" title="全选当前显示项"></th>
+            <th style="width:38px"><input id="selectAllOrg" type="checkbox" title="全选当前显示项"></th>
             <th style="width:32%">原路径 / 原文件名</th>
             <th style="width:42%">建议规范文件名 (可编辑)</th>
             <th style="width:22%">目标目录</th>
@@ -187,20 +276,37 @@
       <div class="table-wrap">
         <div class="table-head-bar"><h3>隔离区 (_trash/)</h3></div>
         <table>
-          <thead><tr><th style="width:36px"><input id="selectAllTrash" type="checkbox"></th><th>文件</th><th style="width:92px">大小</th><th style="width:96px">SHA-1</th></tr></thead>
+          <thead><tr><th style="width:38px"><input id="selectAllTrash" type="checkbox"></th><th>文件</th><th style="width:94px">大小</th><th style="width:98px">SHA-1</th></tr></thead>
           <tbody id="trashBody"></tbody>
         </table>
       </div>
       <div class="table-wrap">
-        <div class="table-head-bar"><h3>写操作审计日志</h3></div>
+        <div class="table-head-bar ops-head-bar">
+          <div style="display:inline-flex;align-items:center;gap:8px">
+            <h3>写操作审计日志</h3>
+            <span id="opsAnomalyBadge" class="badge bad" hidden></span>
+          </div>
+          <div class="ops-log-tools">
+            <select id="opsLogActionFilter" aria-label="按动作筛选审计日志">
+              <option value="">全部动作</option>
+              <option value="isolate">隔离</option>
+              <option value="organize">归档</option>
+              <option value="restore">还原</option>
+              <option value="purge">清除</option>
+              <option value="__anomaly">仅异常 (NO)</option>
+            </select>
+            <input id="opsLogSearch" type="search" placeholder="过滤动作 / 文件 ID…" style="width:150px">
+          </div>
+        </div>
         <table>
-          <thead><tr><th style="width:144px">时间</th><th>动作</th><th>文件 ID</th><th style="width:64px">回读</th></tr></thead>
+          <thead><tr><th style="width:148px">时间</th><th>动作</th><th>文件 ID</th><th style="width:66px">回读</th></tr></thead>
           <tbody id="opsLogBody"></tbody>
         </table>
       </div>
     </div>
   </section>
 </main>
+<aside id="dmInspector" class="dm-inspector" hidden aria-label="文件详情抽屉"></aside>
 <div id="toast" class="toast" hidden></div>
 <script src="/shared/ui-kit.js"></script>
 <script src="/app.js"></script>

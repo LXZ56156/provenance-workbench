@@ -54,6 +54,7 @@ from lib.hair_features import get_hair_palette, detect_hair_conflict  # noqa: E4
 from lib.visual_identity import face_vectors  # noqa: E402
 from lib.vlm_judge_client import get_vlm_judge_client  # noqa: E402
 from lib.memory_guard import apply_process_limits, bounded_dict_put, trim_process_working_set  # noqa: E402
+from lib.runtime_profile import apply_runtime_profile_to_env, check_pause_flag  # noqa: E402
 from shot_cluster_merger import HierarchicalShotClusterMerger  # noqa: E402
 from lib.notes_parser import parse_user_notes, query_catalog_by_ground_truth  # noqa: E402
 
@@ -1798,7 +1799,9 @@ def update_batch_state(results: list[dict], run_id: str) -> None:
 
 
 def main() -> None:
-    apply_process_limits(max_ram_gb=12.5, max_threads=3, below_normal=True)
+    runtime_prof = apply_runtime_profile_to_env(ROOT)
+    eff_prof = runtime_prof.get("effective") or {}
+    apply_process_limits(max_ram_gb=12.5, max_threads=int(eff_prof.get("max_threads") or 3), below_normal=True)
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--results", default="runs/twitter-match-current/results.json")
@@ -1858,13 +1861,36 @@ def main() -> None:
                "full_media_downloaded": False}
     conn = sqlite3.connect(str(ROOT / args.catalog))
     conn.row_factory = sqlite3.Row
+    progress_path = ROOT / "runs" / args.run_id / "segments-progress.json"
+    tasks_total = len(targets)
+
+    def _write_seg_progress(done_count: int, current_tid: str | None, status_val: str = "running") -> None:
+        pct = int(round((done_count / tasks_total) * 100)) if tasks_total else 100
+        write_json_atomic(progress_path, {
+            "schema_version": 1,
+            "run_id": args.run_id,
+            "status": status_val,
+            "tasks_done": done_count,
+            "tasks_total": tasks_total,
+            "tasks_compilation": summary["tasks_compilation"],
+            "segments_done": summary["segments"],
+            "auto_segments": summary["auto_segments"],
+            "review_segments": summary["review_segments"],
+            "current_task": current_tid,
+            "progress": pct,
+            "updated_at_utc": utc_now(),
+        })
+
+    _write_seg_progress(0, targets[0].get("task_id") if targets else None, "running")
     try:
-        for task in targets:
+        for idx, task in enumerate(targets, 1):
+            tid_cur = str(task.get("task_id") or "")
             try:
-                row = process_task(conn, str(task.get("task_id")), task, frame_index, args)
+                row = process_task(conn, tid_cur, task, frame_index, args)
             except Exception as error:  # noqa: BLE001 - one task must not abort the batch
                 traceback.print_exc()
-                summary["rows"].append({"task_id": task.get("task_id"), "error": str(error)[:300]})
+                summary["rows"].append({"task_id": tid_cur, "error": str(error)[:300]})
+                _write_seg_progress(idx, tid_cur, "running")
                 continue
             if row:
                 summary["tasks_compilation"] += 1
@@ -1875,8 +1901,28 @@ def main() -> None:
                 summary["feedback_excluded"] += row.get("feedback_excluded", 0)
                 summary["quality_excluded"] += row.get("quality_excluded", 0)
                 summary["rows"].append(row)
+            if args.write and row:
+                write_json_atomic(results_path, results)
+            _write_seg_progress(idx, tid_cur, "running")
+            apply_runtime_profile_to_env(ROOT)
+            if check_pause_flag(root=ROOT):
+                print(f"[pause] 检测到 pause.flag，在 segments 任务 {tid_cur} ({idx}/{tasks_total}) 安全落盘退出...", flush=True)
+                summary["finished_at_utc"] = utc_now()
+                summary["status"] = "paused"
+                _write_seg_progress(idx, tid_cur, "paused")
+                if args.write:
+                    write_json_atomic(results_path, results)
+                    update_batch_state(results.get("tasks") or [], args.run_id)
+                    write_json_atomic(ROOT / "runs" / args.run_id / "summary.json", summary)
+                try:
+                    from lib.local_vlm_server import stop_local_vlm_server
+                    stop_local_vlm_server()
+                except Exception:
+                    pass
+                sys.exit(75)
         summary["finished_at_utc"] = utc_now()
         summary["status"] = "complete"
+        _write_seg_progress(tasks_total, None, "complete")
         if args.write:
             write_json_atomic(results_path, results)
             update_batch_state(results.get("tasks") or [], args.run_id)
