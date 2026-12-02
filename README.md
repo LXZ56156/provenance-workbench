@@ -81,6 +81,7 @@ node scripts/image-jobs.mjs plan <ID>
 | 片库低清批量升级 | `node scripts/cloud-upgrade.mjs plan --max-height 720` → 审阅 `runs/cloud-upgrade-*/plan.md` → `apply --plan ... --yes --limit 1` |
 | 云盘清理盘点（只读） | `node scripts/cloud-cleanup.mjs` → `runs/cloud-cleanup-*/plan.md`；`apply --plan ... --dry-run` 预演 |
 | 网盘自动守护 | `node scripts/cloud-autopilot.mjs --delta --dry-run` |
+| 工作区磁盘清理（默认预览） | `node scripts/workspace-gc.mjs` → 确认可回收项后执行 `node scripts/workspace-gc.mjs --apply` |
 | 任务查询 | `node scripts/workflow.mjs status` / `queue` / `blockers --limit 5` / `status <ID>` / `query --id <ID>` |
 
 ## 目录结构
@@ -127,4 +128,4 @@ node scripts/image-jobs.mjs plan <ID>
 
 ## 历史与规划
 
-架构与专项方案（V5–V8、片库全量补齐、合集分段等）见 [docs/INDEX.md](docs/INDEX.md) 第 2–3 节与 [docs/plans/](docs/plans/)。
+最新架构总览见 [V13.0 / V13.1 架构重构与性能优化总览](docs/plans/v13-workbench-overhaul-summary.md)；历史方案（V3–V12）见 [docs/INDEX.md](docs/INDEX.md) 第 2–3 节与 [docs/plans/](docs/plans/)。
