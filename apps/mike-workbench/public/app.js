@@ -2510,6 +2510,7 @@ function bindDetailEvents(withLabels){
       const resp=await fetch('/api/play-source',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({task_id:current.task_id,file_id:playSource.dataset.fileId||''})});
       const res=await resp.json().catch(()=>({}));
       if(resp.ok&&res.ok)showToast('已调用 PotPlayer 打开云盘原片核验','ok');
+      else if((res?.auth_required||/UNAUTHENTICATED|TOKEN_EXPIRED/i.test(String(res?.error||'')))&&window.PikPakUI?.promptPikPakAuth)window.PikPakUI.promptPikPakAuth({actionLabel:'PotPlayer 核验原片',onAuthed:()=>playSource.click()});
       else showToast('PotPlayer 启动失败：'+(res?.error||('HTTP '+resp.status)),'bad');
     }catch(err){showToast('PotPlayer 请求异常：'+(err?.message||err),'bad');}
     finally{playSource.disabled=false;}
@@ -3041,8 +3042,8 @@ if (typeof window !== 'undefined' && window.PikPakUI) {
   window.PikPakUI.restoreAppRouteEarly?.(8790);
   try{
     const initQ=new URLSearchParams(location.search).get('q');
-    if(initQ&&document.getElementById('search')){document.getElementById('search').value=initQ;}
-    if(!new URLSearchParams(location.search).get('task')){
+    if(initQ&&document.getElementById('search')){document.getElementById('search').value=initQ;const sc=document.getElementById('searchClear');if(sc)sc.hidden=false;}
+    if(!new URLSearchParams(location.search).get('task')&&!initQ){
       const st=JSON.parse(sessionStorage.getItem('v9-wb-state')||'null');
       if(st){
         if(st.stage&&document.getElementById('stageFilter'))document.getElementById('stageFilter').value=st.stage;

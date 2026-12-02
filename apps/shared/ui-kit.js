@@ -405,7 +405,7 @@
     });
   }
 
-  let sharedSvcStatus = { 8790: null, 8791: null, 8792: null };
+  let sharedSvcStatus = { 8790: null, 8791: null, 8792: null, 8793: null };
   let activeCurrentPort = null;
 
   function saveCurrentAppRoute() {
@@ -444,7 +444,7 @@
     if (sameTab && inShell && p) {
       let fromContext = null;
       if (activeCurrentPort && activeCurrentPort !== p && String(targetUrl || '').includes('?')) {
-        const portNames = { 8790: '8790 工作台', 8791: '8791 片库', 8792: '8792 网盘' };
+        const portNames = { 8790: '8790 工作台', 8791: '8791 片库', 8792: '8792 网盘', 8793: '8793 任务监视' };
         let detail = '';
         try {
           if (activeCurrentPort === 8790 && typeof window.getWorkbench === 'function') {
@@ -507,7 +507,7 @@
       launchBtn.classList.toggle('all-online', offlineCount === 0);
       launchBtn.title = offlineCount > 0
         ? `有 ${offlineCount} 个服务未启动，点击一键后台拉起`
-        : '三端服务已全部在线（点击刷新探活）';
+        : '四端服务已全部在线（点击刷新探活）';
     }
   }
 
@@ -737,7 +737,7 @@
       { group: '快捷动作指令', icon: 'crosshair', title: '8790 切换 Zen 专注暗房模式', sub: '8790', kbd: 'F', kw: '8790 zen focus zz 专注 暗房 全屏', run: () => runLocalOrJump(8790, 'http://127.0.0.1:8790/?action=zen_focus', () => window.openWorkbenchAction?.('zen_focus')) },
       { group: '快捷动作指令', icon: 'grid', title: '8790 切换候选联络表横评', sub: '8790', kbd: 'G', kw: '8790 contact sheet llb 联络表 候选 横评', run: () => runLocalOrJump(8790, 'http://127.0.0.1:8790/?action=contact_sheet', () => window.openWorkbenchAction?.('contact_sheet')) },
       { group: '快捷动作指令', icon: 'hardDrive', title: '8792 展开目录占用热力树图', sub: '8792', kbd: 'Map', kw: '8792 treemap rlt 热力 树图 空间 占用', run: () => runLocalOrJump(8792, 'http://127.0.0.1:8792/?tab=browse&action=toggle_treemap', () => window.openDriveAction?.('toggle_treemap')) },
-      { group: '快捷动作指令', icon: 'sun', title: '切换深浅主题（三端同步）', sub: 'Theme', kbd: 'Dark/Light', kw: 'theme dark light zt 主题 明暗 深色 浅色 亮色', run: () => {
+      { group: '快捷动作指令', icon: 'sun', title: '切换深浅主题（四端同步）', sub: 'Theme', kbd: 'Dark/Light', kw: 'theme dark light zt 主题 明暗 深色 浅色 亮色', run: () => {
         const cur = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
         applyTheme(cur === 'light' ? 'dark' : 'light', { persistRemote: true });
         toast(cur === 'light' ? '已切换至深色暗房主题' : '已切换至浅色陶瓷主题', 'ok');
@@ -750,7 +750,7 @@
       { group: '工作区跳转', icon: 'tag', title: 'PikPak 网盘管家 · 批量命名归档', sub: '8792', kw: '8792 organize gd 归档 命名 工具箱', run: () => openServiceUrl(8792, 'http://127.0.0.1:8792/?tab=organize', { sameTab: true }) },
       { group: '工作区跳转', icon: 'trash', title: 'PikPak 网盘管家 · 回收站与审计日志', sub: '8792', kw: '8792 trash sj 回收站 审计 日志', run: () => openServiceUrl(8792, 'http://127.0.0.1:8792/?tab=trash', { sameTab: true }) },
       { group: '工作区跳转', icon: 'zap', title: '本地任务监视器 · 实时队列', sub: '8793', kw: '8793 monitor task rwjs 任务 监视 队列', run: () => openServiceUrl(8793, 'http://127.0.0.1:8793/', { sameTab: true }) },
-      { group: '系统控制', icon: 'zap', title: '一键拉起全部三端服务', sub: '8790/8791/8792', kw: 'launch start qd 启动 全套 服务 唤醒', run: () => document.getElementById('launchAllServicesBtn')?.click() },
+      { group: '系统控制', icon: 'zap', title: '一键拉起全部四端服务', sub: '8790/8791/8792/8793', kw: 'launch start qd 启动 全套 服务 唤醒', run: () => document.getElementById('launchAllServicesBtn')?.click() },
     ];
 
     const buildItems = q => {
@@ -881,7 +881,7 @@
         else close();
         return;
       }
-      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ['1', '2', '3'].includes(e.key)) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ['1', '2', '3', '4'].includes(e.key)) {
         if (modalOpen || !host.hidden) return;
         const portMap = { '1': 8790, '2': 8791, '3': 8792, '4': 8793 };
         const targetPort = portMap[e.key];
@@ -988,7 +988,7 @@
           if (activeCurrentPort) sharedSvcStatus[activeCurrentPort] = true;
           renderServiceDots();
           const allOk = [8790, 8791, 8792, 8793].every(p => sharedSvcStatus[p]);
-          toast(allOk ? '三端服务已全部就绪' : '部分服务启动较慢，请稍后再试', allOk ? 'ok' : 'warn');
+          toast(allOk ? '四端服务已全部就绪' : '部分服务启动较慢，请稍后再试', allOk ? 'ok' : 'warn');
         } catch (err) {
           toast('启动失败：' + (err?.message || err), 'bad');
         } finally {
@@ -1005,6 +1005,99 @@
     return { refresh, svcStatus: sharedSvcStatus };
   }
 
+  function promptPikPakAuth({ actionLabel = '云盘操作', onAuthed = null, autoTrigger = true } = {}) {
+    let pollTimer = null;
+    let settled = false;
+    const stopPoll = () => {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    };
+    const bodyHtml = `
+      <p style="margin:0 0 10px">执行「<b>${esc(actionLabel)}</b>」需要 PikPak CLI 有效登录会话（当前返回 <code>UNAUTHENTICATED</code>）。</p>
+      <div id="v12AuthStatusBox" style="padding:10px 12px;border-radius:10px;border:1px solid var(--hairline,var(--line));background:var(--l0-well,rgba(0,0,0,.18));font-size:12.5px;color:var(--muted);line-height:1.6">
+        ${autoTrigger ? '正在自动拉起浏览器进行 PikPak OAuth 授权…' : '请点击下方按钮打开浏览器完成 PikPak OAuth 登录。'}
+      </div>
+      <p style="margin:10px 0 0;font-size:12px;color:var(--muted)">在浏览器点击同意授权后，此窗口会自动检测到登录成功并立即重试「${esc(actionLabel)}」。</p>
+    `;
+    const footerHtml = `
+      <button type="button" class="v7-btn" id="v12AuthCancelBtn">取消</button>
+      <button type="button" class="v7-btn" id="v12AuthCheckBtn">立即检测状态</button>
+      <button type="button" class="v7-btn primary" id="v12AuthLoginBtn">打开浏览器登录 PikPak</button>
+    `;
+    const modal = openModal({
+      title: 'PikPak CLI 需要重新登录认证',
+      html: bodyHtml,
+      footerHtml,
+      width: 520,
+      onClose: stopPoll,
+      onMount: ({ el, close }) => {
+        const statusBox = el.querySelector('#v12AuthStatusBox');
+        const loginBtn = el.querySelector('#v12AuthLoginBtn');
+        const checkBtn = el.querySelector('#v12AuthCheckBtn');
+        const cancelBtn = el.querySelector('#v12AuthCancelBtn');
+        const setMsg = msg => { if (statusBox) statusBox.textContent = msg; };
+
+        const handleLoggedIn = () => {
+          if (settled) return;
+          settled = true;
+          stopPoll();
+          close();
+          toast(`PikPak 登录成功，正在自动重试「${actionLabel}」…`, 'ok');
+          if (typeof onAuthed === 'function') {
+            setTimeout(() => { try { onAuthed(); } catch { /* ignore */ } }, 120);
+          }
+        };
+
+        const checkOnce = async () => {
+          try {
+            const st = await fetch('/api/pikpak-auth/status', { cache: 'no-store' }).then(r => r.json());
+            if (st?.logged_in) {
+              handleLoggedIn();
+              return true;
+            }
+          } catch { /* ignore */ }
+          return false;
+        };
+
+        const triggerLogin = async () => {
+          if (loginBtn) loginBtn.disabled = true;
+          setMsg('正在通过 pikpak auth login 拉起浏览器授权，请在浏览器中完成登录…');
+          try {
+            const res = await fetch('/api/pikpak-auth/login', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ method: 'browser' }),
+            }).then(r => r.json());
+            if (res?.logged_in) {
+              handleLoggedIn();
+              return;
+            }
+            if (res?.ok) {
+              setMsg(res.message || '已拉起浏览器授权窗口，等待你在浏览器完成登录（每 2 秒自动检测）…');
+            } else {
+              setMsg('拉起登录失败：' + (res?.error || '未知错误') + '，可在终端手动运行 pikpak auth login。');
+            }
+          } catch (err) {
+            setMsg('请求失败：' + (err?.message || err));
+          } finally {
+            if (loginBtn) loginBtn.disabled = false;
+          }
+        };
+
+        cancelBtn?.addEventListener('click', close);
+        loginBtn?.addEventListener('click', triggerLogin);
+        checkBtn?.addEventListener('click', async () => {
+          setMsg('正在检测 PikPak CLI 登录状态…');
+          const ok = await checkOnce();
+          if (!ok) setMsg('尚未检测到已登录状态，请确认已在浏览器完成 PikPak 授权。');
+        });
+
+        pollTimer = setInterval(checkOnce, 2000);
+        if (autoTrigger) triggerLogin();
+      },
+    });
+    return modal;
+  }
+
   window.PikPakUI = {
     esc,
     icon,
@@ -1019,5 +1112,6 @@
     saveCurrentAppRoute,
     restoreAppRouteEarly,
     reportBgTask,
+    promptPikPakAuth,
   };
 })();

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { PROFILE_PRESETS, readRuntimeProfile, writeRuntimeProfile } from './runtime-profile.mjs';
-import { checkServicesStatus, ensureWorkspaceServices, serveSharedAsset } from './workspace-services.mjs';
+import { checkServicesStatus, ensureWorkspaceServices, handleUiPrefsRequest, serveSharedAsset } from './workspace-services.mjs';
 
 const execFileAsync = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -594,92 +594,93 @@ export class TelemetrySampler {
 
 function renderHtml() {
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-app="8793">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>PikPak 任务与资源监视工作台</title>
 <link rel="icon" href="/favicon.ico" />
-<link rel="stylesheet" href="/shared/v8-theme.css" />
+<link rel="stylesheet" href="/shared/ui-kit.css" />
 <style>
-  :root{--bg:#0d1117;--card:#151b23;--card2:#1c2430;--line:#2b3545;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;--warn:#d29922;--err:#f85149;--purple:#bc8cff;--chart-bg:rgba(0,0,0,.22);--code-bg:#090d13}
-  [data-theme="light"]{--bg:#f4f6f9;--card:#ffffff;--card2:#eef2f7;--line:#d5dde8;--text:#1f2328;--muted:#636c76;--accent:#0969da;--ok:#1a7f37;--warn:#9a6700;--err:#cf222e;--purple:#8250df;--chart-bg:rgba(0,0,0,.04);--code-bg:#f6f8fa}
+  :root{--tm-card:var(--l2-surface,#151b23);--tm-card2:var(--l3-elevated,#1c2430);--tm-line:var(--hairline,rgba(255,255,255,.1));--tm-text:var(--ink,#e6edf3);--tm-muted:var(--muted,#8b949e);--tm-ok:var(--ok,#3fb950);--tm-warn:var(--warn,#d29922);--tm-err:var(--bad,#f85149);--tm-purple:#bc8cff;--chart-bg:rgba(0,0,0,.22);--code-bg:var(--l0-well,#090d13)}
+  :root[data-theme="light"]{--tm-purple:#7c3aed;--chart-bg:rgba(15,23,42,.04);--code-bg:var(--l0-well,#eef2f7)}
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13.5px;font-variant-numeric:tabular-nums}
-  .topbar{display:flex;align-items:center;justify-content:space-between;padding:10px 18px;background:var(--card);border-bottom:1px solid var(--line);gap:12px;flex-wrap:wrap;position:sticky;top:0;z-index:30}
-  .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px}
-  .mark{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#58a6ff,#bc8cff);display:grid;place-items:center;color:#081018;font-weight:900}
-  .nav-pills{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  .pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:var(--card2);border:1px solid var(--line);color:var(--text);text-decoration:none;font-size:12px;cursor:pointer}
-  .pill.active{border-color:var(--accent);color:var(--accent)}
-  .dot{width:7px;height:7px;border-radius:50%;background:var(--muted)}
-  .dot.up{background:var(--ok)}
+  body{margin:0;color:var(--tm-text);font-size:13.5px;font-variant-numeric:tabular-nums}
   .wrap{max-width:1480px;margin:0 auto;padding:14px 18px;display:flex;flex-direction:column;gap:12px}
-  .ctrl-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+  .ctrl-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--tm-card);border:1px solid var(--tm-line);border-radius:12px;padding:12px 16px}
   .run-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-  .badge{padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;background:var(--card2);border:1px solid var(--line)}
-  .badge.running{color:var(--ok);border-color:rgba(63,185,80,.45)}
-  .badge.paused{color:var(--warn);border-color:rgba(210,153,34,.5)}
-  .badge.complete{color:var(--accent);border-color:rgba(88,166,255,.45)}
-  .badge.error{color:var(--err);border-color:rgba(248,81,73,.45)}
+  .badge{padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;background:var(--tm-card2);border:1px solid var(--tm-line)}
+  .badge.running{color:var(--tm-ok);border-color:color-mix(in srgb,var(--tm-ok) 45%,transparent)}
+  .badge.paused{color:var(--tm-warn);border-color:color-mix(in srgb,var(--tm-warn) 50%,transparent)}
+  .badge.complete{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+  .badge.error{color:var(--tm-err);border-color:color-mix(in srgb,var(--tm-err) 45%,transparent)}
   .controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  .seg-group{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:3px;gap:3px}
-  .seg-btn{border:0;background:transparent;color:var(--muted);padding:5px 11px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600}
-  .seg-btn.active{background:var(--accent);color:#fff}
-  .btn{border:1px solid var(--line);background:var(--card2);color:var(--text);padding:6px 12px;border-radius:8px;cursor:pointer;font-weight:600;font-size:12px}
+  .seg-group{display:inline-flex;background:var(--l0-well,rgba(0,0,0,.2));border:1px solid var(--tm-line);border-radius:9px;padding:3px;gap:3px}
+  .seg-btn{border:0;background:transparent;color:var(--tm-muted);padding:5px 11px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600}
+  .seg-btn.active{background:var(--accent);color:#08120e}
+  :root[data-theme="light"] .seg-btn.active{color:#fff}
+  .btn{border:1px solid var(--tm-line);background:var(--tm-card2);color:var(--tm-text);padding:6px 12px;border-radius:8px;cursor:pointer;font-weight:600;font-size:12px}
   .btn:hover{border-color:var(--accent)}
-  .btn.warn{border-color:rgba(210,153,34,.6);color:var(--warn)}
-  .btn.ok{border-color:rgba(63,185,80,.6);color:var(--ok)}
+  .btn.warn{border-color:color-mix(in srgb,var(--tm-warn) 60%,transparent);color:var(--tm-warn)}
+  .btn.ok{border-color:color-mix(in srgb,var(--tm-ok) 60%,transparent);color:var(--tm-ok)}
   .btn:disabled{opacity:.45;cursor:not-allowed}
-  .tune-drawer{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;display:none;flex-wrap:wrap;gap:14px;align-items:end}
+  .tune-drawer{background:var(--tm-card);border:1px solid var(--tm-line);border-radius:12px;padding:12px 16px;display:none;flex-wrap:wrap;gap:14px;align-items:end}
   .tune-drawer.open{display:flex}
   .field{display:flex;flex-direction:column;gap:4px;font-size:12px}
-  .field input{width:96px;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:12px}
+  .field input{width:96px;padding:5px 8px;border-radius:6px;border:1px solid var(--tm-line);background:var(--l0-well,rgba(0,0,0,.2));color:var(--tm-text);font-size:12px}
   .live-banner{display:grid;grid-template-columns:1.3fr 1fr;gap:12px}
   @media(max-width:1024px){.live-banner{grid-template-columns:1fr}}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+  .card{background:var(--tm-card);border:1px solid var(--tm-line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
   .card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-  .card-title{font-size:12px;color:var(--muted);font-weight:600}
+  .card-title{font-size:12px;color:var(--tm-muted);font-weight:600}
   .card-val{font-size:21px;font-weight:700;letter-spacing:-.02em}
-  .card-sub{font-size:12px;color:var(--muted)}
+  .card-sub{font-size:12px;color:var(--tm-muted)}
   .grid-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
   .grid-2{display:grid;grid-template-columns:1fr 1.2fr;gap:12px}
   @media(max-width:1180px){.grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-2{grid-template-columns:1fr}}
   @media(max-width:640px){.grid-4{grid-template-columns:1fr}}
   .chart-wrap{position:relative}
   svg.spark{width:100%;height:88px;display:block;background:var(--chart-bg);border-radius:8px;cursor:crosshair}
-  .tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--accent);padding:4px 8px;border-radius:6px;font-size:11.5px;z-index:50;display:none;box-shadow:0 4px 12px rgba(0,0,0,.35)}
-  .prog-bar{height:8px;border-radius:999px;background:var(--bg);overflow:hidden;border:1px solid var(--line);display:flex}
-  .prog-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--purple));transition:width .35s ease}
-  .dist-bar{height:10px;border-radius:999px;overflow:hidden;display:flex;background:var(--bg);border:1px solid var(--line)}
+  .tip{position:fixed;pointer-events:none;background:var(--tm-card);border:1px solid var(--accent);padding:4px 8px;border-radius:6px;font-size:11.5px;z-index:60;display:none;box-shadow:0 4px 12px rgba(0,0,0,.35)}
+  .prog-bar{height:8px;border-radius:999px;background:var(--l0-well,rgba(0,0,0,.2));overflow:hidden;border:1px solid var(--tm-line);display:flex}
+  .prog-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--tm-purple));transition:width .35s ease}
+  .dist-bar{height:10px;border-radius:999px;overflow:hidden;display:flex;background:var(--l0-well,rgba(0,0,0,.2));border:1px solid var(--tm-line)}
   .stages-row{display:flex;gap:8px;flex-wrap:wrap}
-  .stage-chip{padding:4px 9px;border-radius:8px;background:var(--card2);border:1px solid var(--line);font-size:12px}
+  .stage-chip{padding:4px 9px;border-radius:8px;background:var(--tm-card2);border:1px solid var(--tm-line);font-size:12px}
   .kpi-row{display:flex;gap:10px;flex-wrap:wrap}
-  .kpi{background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:95px}
-  .kpi .k-lbl{font-size:11px;color:var(--muted)}
+  .kpi{background:var(--tm-card2);border:1px solid var(--tm-line);border-radius:8px;padding:6px 10px;min-width:95px}
+  .kpi .k-lbl{font-size:11px;color:var(--tm-muted)}
   .kpi .k-num{font-size:16px;font-weight:700}
   table{width:100%;border-collapse:collapse;font-size:12px}
-  th,td{padding:5px 8px;text-align:left;border-bottom:1px solid var(--line)}
-  th{color:var(--muted);font-weight:600}
+  th,td{padding:5px 8px;text-align:left;border-bottom:1px solid var(--tm-line)}
+  th{color:var(--tm-muted);font-weight:600}
+  .tm-task-link{color:var(--accent);text-decoration:none;font-weight:700}
+  .tm-task-link:hover{text-decoration:underline}
   .log-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-  .log-filter{padding:4px 9px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:12px;width:160px}
-  .log-box{background:var(--code-bg);border:1px solid var(--line);border-radius:8px;padding:10px;height:290px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;line-height:1.48}
+  .log-filter{padding:4px 9px;border-radius:7px;border:1px solid var(--tm-line);background:var(--l0-well,rgba(0,0,0,.2));color:var(--tm-text);font-size:12px;width:160px}
+  .log-box{background:var(--code-bg);border:1px solid var(--tm-line);border-radius:8px;padding:10px;height:290px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;line-height:1.48}
   .log-line{white-space:pre-wrap;word-break:break-word;padding:1px 0}
-  .log-line.ok{color:var(--ok)}.log-line.err{color:var(--err)}.log-line.warn{color:var(--warn)}.log-line.accent{color:var(--accent)}
-  .muted{color:var(--muted)}
+  .log-line.ok{color:var(--tm-ok)}.log-line.err{color:var(--tm-err)}.log-line.warn{color:var(--tm-warn)}.log-line.accent{color:var(--accent)}
+  .muted{color:var(--tm-muted)}
 </style>
 </head>
 <body>
 <div class="tip" id="chartTip"></div>
-<header class="topbar">
-  <div class="brand"><span class="mark">M</span><span>PikPak 任务与资源监视工作台</span></div>
-  <div class="nav-pills">
-    <a class="pill" href="http://127.0.0.1:8790/" target="_blank" rel="noopener"><span class="dot" id="dot8790"></span>工作台 8790</a>
-    <a class="pill" href="http://127.0.0.1:8791/" target="_blank" rel="noopener"><span class="dot" id="dot8791"></span>片库检索 8791</a>
-    <a class="pill" href="http://127.0.0.1:8792/" target="_blank" rel="noopener"><span class="dot" id="dot8792"></span>网盘管家 8792</a>
-    <span class="pill active"><span class="dot up"></span>任务监视器 8793</span>
-    <button class="pill" id="wakeBtn" title="唤醒未启动的 8790/8791/8792 服务">⚡ 唤醒服务</button>
-    <button class="pill" id="themeBtn" title="切换明暗主题">◐ 主题</button>
+<header class="v7-topbar">
+  <div class="v7-brand">
+    <span class="v7-brand-mark">M</span>
+    <span>任务与资源监视工作台</span>
+  </div>
+  <div class="v7-svc-links">
+    <nav class="v8-switcher" aria-label="四端工作区">
+      <a class="v7-svc-pill svc-link" data-svc-port="8790" data-same-tab="1" href="http://127.0.0.1:8790/"><span class="v7-dot" id="dot8790"></span>工作台</a>
+      <a class="v7-svc-pill svc-link" data-svc-port="8791" data-same-tab="1" href="http://127.0.0.1:8791/"><span class="v7-dot" id="dot8791"></span>片库检索</a>
+      <a class="v7-svc-pill svc-link" data-svc-port="8792" data-same-tab="1" href="http://127.0.0.1:8792/"><span class="v7-dot" id="dot8792"></span>网盘管家</a>
+      <span class="v7-svc-pill active"><span class="v7-dot up" id="dot8793"></span>任务监视</span>
+    </nav>
+    <button type="button" id="launchAllServicesBtn" class="v8-launch-pill all-online" title="探活并拉起未启动服务"><span class="v8-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/></svg></span><span class="v8-launch-label">唤醒</span></button>
+    <button type="button" class="v8-cmdk-trigger" data-v8-cmdk-open title="跨端快速切换与搜索 (Ctrl+K)"><span class="v8-cmdk-label">快搜</span><kbd>Ctrl K</kbd></button>
+    <button type="button" id="themeBtn" class="v7-theme-btn" title="切换明暗主题">◐</button>
   </div>
 </header>
 
@@ -844,6 +845,7 @@ function renderHtml() {
   </section>
 </div>
 
+<script src="/shared/ui-kit.js"></script>
 <script>
 let currentLog = 'match';
 let lastRunId = null;
@@ -851,13 +853,10 @@ let winSize = 180;
 let lastHist = [];
 let currentProfileName = 'desktop';
 
-const savedTheme = localStorage.getItem('pikpak-monitor-theme') || 'dark';
-document.documentElement.setAttribute('data-theme', savedTheme);
-document.getElementById('themeBtn').addEventListener('click', () => {
-  const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-  document.documentElement.setAttribute('data-theme', next);
-  localStorage.setItem('pikpak-monitor-theme', next);
-});
+if (window.PikPakUI) {
+  window.PikPakUI.initTheme(['#themeBtn'], ['pikpak-monitor-theme']);
+  window.PikPakUI.mountServiceLinks({ currentPort: 8793 });
+}
 
 function escHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -1048,9 +1047,12 @@ async function refreshTelemetry() {
       : '<tr><td colspan="4" class="muted">暂无 VLM 缓存统计</td></tr>';
 
     const svc = data.services || {};
-    for (const port of [8790, 8791, 8792]) {
+    for (const port of [8790, 8791, 8792, 8793]) {
       const dot = document.getElementById('dot' + port);
-      if (dot) dot.className = 'dot' + (svc[port] ? ' up' : '');
+      if (!dot) continue;
+      dot.classList.remove('up', 'down');
+      if (svc[port] === true || port === 8793) dot.classList.add('up');
+      else if (svc[port] === false) dot.classList.add('down');
     }
   } catch {}
 }
@@ -1125,11 +1127,6 @@ document.getElementById('windowGroup').addEventListener('click', e => {
   refreshTelemetry();
 });
 
-document.getElementById('wakeBtn').addEventListener('click', async () => {
-  await fetch('/api/ensure-services', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-  refreshTelemetry();
-});
-
 document.getElementById('pauseBtn').addEventListener('click', async () => {
   await fetch('/api/pause', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   refreshTelemetry();
@@ -1199,7 +1196,7 @@ function renderPendingTable() {
   body.innerHTML = list.map(it => {
     const est = currentPendingTab === 'blocked' ? '需先解锁帧' : (Math.round(it.est_sec_low / 60 * 10) / 10 + '~' + Math.round(it.est_sec_high / 60 * 10) / 10 + ' 分');
     const stBadge = it.stage === 'queued' ? '排队中' : (it.stage === 'blocked_no_frames' ? '阻塞无帧' : (it.stage === 'needs_review' ? '待复核' : '运行中: ' + it.stage));
-    return '<tr><td><b>' + escHtml(it.task_id) + '</b>' + (it.compilation ? ' <span class="badge">合集</span>' : '') + '</td>' +
+    return '<tr><td><a class="tm-task-link" data-svc-port="8790" data-same-tab="1" href="http://127.0.0.1:8790/?task=' + encodeURIComponent(it.task_id) + '" title="在 8790 视觉匹配工作台打开该任务">' + escHtml(it.task_id) + '</a>' + (it.compilation ? ' <span class="badge">合集</span>' : '') + '</td>' +
       '<td>' + escHtml(stBadge) + '</td>' +
       '<td>' + (it.frames ?? 0) + ' 帧 / ' + (it.candidates ?? 0) + ' 候选</td>' +
       '<td>' + escHtml(est) + '</td>' +
@@ -1247,16 +1244,21 @@ export async function startTaskMonitorServer({
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
+    if (handleUiPrefsRequest(root, req, res, url.pathname)) return;
     if (req.method === 'GET' && (url.pathname === '/favicon.ico' || url.pathname.startsWith('/shared/'))) {
       if (serveSharedAsset(root, url.pathname, res)) return;
     }
     if (req.method === 'GET' && url.pathname === '/api/health') {
       return json(res, 200, { ok: true, service: 'task-monitor', port: server.address()?.port || port });
     }
+    if (req.method === 'GET' && url.pathname === '/api/services-status') {
+      const services = await checkServicesStatus([8790, 8791, 8792, 8793]);
+      return json(res, 200, { ok: true, services });
+    }
     if (req.method === 'GET' && url.pathname === '/api/telemetry') {
       if (!sampler.history.length) await sampler.sampleOnce();
       const [services] = await Promise.all([
-        checkServicesStatus([8790, 8791, 8792]).catch(() => ({})),
+        checkServicesStatus([8790, 8791, 8792, 8793]).catch(() => ({})),
       ]);
       const pipeline = resolveActivePipeline(root);
       const liveProgress = parseLiveProgress(root, pipeline, sampler.vlmStats);
@@ -1288,7 +1290,9 @@ export async function startTaskMonitorServer({
     }
     if (req.method === 'POST' && url.pathname === '/api/ensure-services') {
       if (!localWriteAllowed(req, server)) return json(res, 403, { ok: false, error: 'local same-origin required' });
-      const services = await ensureWorkspaceServices({ root, targets: [8790, 8791, 8792] });
+      const body = await readBody(req).catch(() => ({}));
+      const targets = Array.isArray(body?.targets) && body.targets.length ? body.targets : [8790, 8791, 8792, 8793];
+      const services = await ensureWorkspaceServices({ root, targets });
       return json(res, 200, { ok: true, services });
     }
     if (req.method === 'POST' && url.pathname === '/api/profile') {
