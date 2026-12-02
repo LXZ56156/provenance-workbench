@@ -300,27 +300,30 @@ function renderRun(){
   }
   const stageNames=['scan','ingest','frames','match','image_search','leads','segments'];
   const status=String(runState.status||'');
-  if(dot)dot.className='status-dot '+(status==='running'?'running':status==='complete'?'complete':status==='error'?'error':'');
-  const statusText={running:'运行中',complete:'已完成',paused:'已暂停',error:'错误'}[status]||status;
+  if(dot)dot.className='status-dot '+(status==='running'?'running':status==='complete'?'complete':status==='error'?'error':(status==='paused'||status==='interrupted')?'paused':'');
+  const statusText={running:'运行中',complete:'已完成',paused:'已暂停',interrupted:'已中断（可点继续）',error:'错误'}[status]||status;
   const targetTasks=Array.isArray(runState.target_tasks)?runState.target_tasks:[];
+  const targetSummary=targetTasks.length>3?(targetTasks.length+' 项 ('+targetTasks.slice(0,2).join(', ')+' 等)'):targetTasks.join(', ');
   const rerunMode=targetTasks.length>0;
   const activeStageNames=rerunMode?['frames','match','image_search','leads','segments']:stageNames;
-  const runningStage=activeStageNames.find(name=>runState.stages?.[name]?.status==='running');
+  const runningStage=status==='running'?activeStageNames.find(name=>runState.stages?.[name]?.status==='running'):null;
   const completedCount=activeStageNames.filter(name=>['complete','dry_run','complete_no_eligible'].includes(runState.stages?.[name]?.status)).length;
-  const overall=Math.round(activeStageNames.reduce((sum,name)=>sum+stagePercent(name,runState.stages?.[name]),0)/activeStageNames.length)||0;
+  const overall=Number.isFinite(Number(runState.overall_pct))
+    ?Number(runState.overall_pct)
+    :(Math.round(activeStageNames.reduce((sum,name)=>sum+stagePercent(name,runState.stages?.[name]),0)/activeStageNames.length)||0);
   const started=runState.started_at_utc?Date.parse(runState.started_at_utc):NaN;
-  const ended=runState.finished_at_utc?Date.parse(runState.finished_at_utc):(status==='running'?Date.now():NaN);
-  const elapsed=Number.isFinite(started)&&Number.isFinite(ended)?formatDuration(ended-started):'';
+  const ended=runState.finished_at_utc?Date.parse(runState.finished_at_utc):(status==='running'?Date.now():(runState.updated_at_utc?Date.parse(runState.updated_at_utc):NaN));
+  const elapsed=Number.isFinite(started)&&Number.isFinite(ended)?formatDuration(Math.max(0,ended-started)):'';
   const image=runState.stages?.image_search;
   const framesText=image&&image.frame_jobs_total!=null?Number(image.frame_jobs_done||0)+'/'+Number(image.frame_jobs_total)+' 帧':'';
   const blockedStages=status==='complete'?stageNames.filter(name=>['blocked','error'].includes(runState.stages?.[name]?.status)).map(name=>STAGE_LABELS[name]):[];
   if(quick)quick.textContent=status==='running'
     ?('● '+(runningStage?STAGE_LABELS[runningStage]:'运行中')+' '+overall+'%'+(framesText?' · '+framesText:'')+(targetTasks[0]?' · '+targetTasks[0]:''))
-    :(statusText+(elapsed?' · '+elapsed:'')+(targetTasks.length?' · 重跑 '+targetTasks[0]:''));
+    :(statusText+(elapsed?' · '+elapsed:'')+(targetTasks.length?' · '+targetTasks.length+' 项':''));
   const top='<div class="run-top"><span class="run-pill '+esc(status)+'">'+esc(statusText)+'</span>'+
     '<span class="run-meta">'+esc(runState.run_id||'')+'</span>'+
     (elapsed?'<span class="run-meta">用时 '+esc(elapsed)+'</span>':'')+
-    (targetTasks.length?'<span class="run-meta">目标 '+esc(targetTasks.join('、'))+'</span>':'')+'</div>';
+    (targetTasks.length?'<span class="run-meta" title="'+esc(targetTasks.join(', '))+'">目标 '+esc(targetSummary)+'</span>':'')+'</div>';
   const bar='<div id="runTotalBar" title="总进度 '+overall+'%"><div id="runTotalFill" style="width:'+overall+'%"></div></div>';
   const currentStage=runningStage?runState.stages[runningStage]:null;
   const current=runningStage
@@ -363,7 +366,7 @@ function renderRun(){
   }
   renderLiveRunBanner(status,statusText,overall,elapsed,runningStage,activeStageNames,framesText,targetTasks);
   if (window.PikPakUI?.reportBgTask) {
-    if (status === 'running' || status === 'paused') {
+    if (status === 'running') {
       window.PikPakUI.reportBgTask({
         id: 'wb-run', port: 8790, app: '工作台',
         label: runningStage ? (STAGE_LABELS[runningStage] || runningStage) : '全自动链路',
@@ -390,13 +393,19 @@ function renderLiveRunBanner(status,statusText,overall,elapsed,runningStage,acti
   const banner=document.getElementById('liveRunBanner');
   if(!banner)return;
   const runId=runState?.run_id||'';
-  if(!runState||(!['running','paused','error'].includes(status)&&liveBannerDismissedRunId===runId)){
+  if(!runState||(!['running','error'].includes(status)&&liveBannerDismissedRunId===runId)){
     banner.hidden=true;return;
   }
-  if(!['running','paused','error','complete'].includes(status)){banner.hidden=true;return;}
-  banner.className='live-run-banner'+(status==='error'?' is-error':status==='complete'?' is-complete':'');
+  if(!['running','paused','interrupted','error','complete'].includes(status)){banner.hidden=true;return;}
+  const isPausedLike=status==='paused'||status==='interrupted';
+  banner.className='live-run-banner'+(status==='error'?' is-error':status==='complete'?' is-complete':isPausedLike?' is-paused':'');
   const image=runState.stages?.image_search;
-  const curDetail=status==='error'?(runState.error||runState.last_error||'链路执行异常中断，请点击实时日志查看堆栈'):(runningStage?stageDetail(runningStage,runState.stages[runningStage]):(status==='paused'?'已在阶段边界暂停，可点击右侧「继续运行」恢复':(status==='complete'?'全部阶段已执行完毕':'')));
+  const targetSummary=targetTasks.length>3?(targetTasks.length+' 项 ('+targetTasks.slice(0,2).join(', ')+' 等)'):targetTasks.join(', ');
+  const curDetail=status==='error'
+    ?(runState.error||runState.last_error||'链路执行异常中断，请点击实时日志查看堆栈')
+    :(runningStage?stageDetail(runningStage,runState.stages[runningStage])
+      :(isPausedLike?'当前后台进程已停止/暂停，可点击右侧「继续运行」恢复，或点击「收起」隐藏横幅'
+        :(status==='complete'?'全部阶段已执行完毕':'')));
   const stepsHtml=['scan','ingest','frames','match','image_search','leads','segments'].map(name=>{
     const st=runState.stages?.[name];
     const sStatus=st?.status||'pending';
@@ -409,17 +418,17 @@ function renderLiveRunBanner(status,statusText,overall,elapsed,runningStage,acti
     '</div>';
   }).join('');
   banner.innerHTML='<div class="live-run-top">'+
-      '<div class="live-run-title"><span class="status-dot '+esc(status)+'"></span><span>全自动链路 · '+esc(statusText)+' ('+overall+'%)</span>'+
+      '<div class="live-run-title"><span class="status-dot '+esc(isPausedLike?'paused':status)+'"></span><span>全自动链路 · '+esc(statusText)+' ('+overall+'%)</span>'+
       (runningStage?'<span class="badge stage">当前：'+esc(STAGE_LABELS[runningStage])+'</span>':'')+
-      (targetTasks.length?'<span class="badge">目标 '+esc(targetTasks.join(','))+'</span>':'')+
+      (targetTasks.length?'<span class="badge" title="'+esc(targetTasks.join(', '))+'">目标 '+esc(targetSummary)+'</span>':'')+
       '</div>'+
       '<div class="live-run-meta">'+
         (framesText?'<span>图搜 '+esc(framesText)+'</span>':'')+
         (image?.current_task?'<span>正在处理 '+esc(image.current_task)+'</span>':'')+
         (elapsed?'<span>已耗时 '+esc(elapsed)+'</span>':'')+
-        (status==='paused'?'<button type="button" class="v8-btn primary sm" id="bannerResumeBtn">继续运行</button>':'')+
+        (isPausedLike?'<button type="button" class="v8-btn primary sm" id="bannerResumeBtn">继续运行</button>':'')+
         '<button type="button" class="v8-btn sm" id="bannerLogBtn">实时日志</button>'+
-        (status==='complete'||status==='error'?'<button type="button" class="v8-btn ghost sm" id="bannerDismissBtn">收起</button>':'')+
+        (status!=='running'?'<button type="button" class="v8-btn ghost sm" id="bannerDismissBtn">收起</button>':'')+
       '</div>'+
     '</div>'+
     (curDetail?'<div class="muted" style="font-size:12px">'+esc(curDetail)+'</div>':'')+

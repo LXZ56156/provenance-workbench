@@ -1043,6 +1043,33 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
         }
       }
       if (value) {
+        const lockAlive = runnerBusy();
+        const pauseRequested = Boolean(value.run_id && fs.existsSync(path.join(root, 'runs', String(value.run_id), 'pause.flag')));
+        const nextStages = value.stages ? { ...value.stages } : {};
+        let normalizedStatus = value.status;
+        if (normalizedStatus === 'running' && !lockAlive) {
+          normalizedStatus = pauseRequested ? 'paused' : 'interrupted';
+          for (const [k, st] of Object.entries(nextStages)) {
+            if (st && st.status === 'running') nextStages[k] = { ...st, status: 'paused' };
+          }
+        }
+        const stageKeys = Object.keys(nextStages);
+        const overallPct = stageKeys.length
+          ? Math.round(stageKeys.reduce((s, k) => {
+            const st = nextStages[k];
+            if (!st) return s;
+            if (Number.isFinite(Number(st.progress))) return s + Number(st.progress);
+            return s + (['complete', 'dry_run', 'complete_no_eligible'].includes(st.status) ? 100 : (st.status === 'running' ? 5 : 0));
+          }, 0) / stageKeys.length)
+          : 0;
+        value = {
+          ...value,
+          status: normalizedStatus,
+          stages: nextStages,
+          lock_alive: lockAlive,
+          pause_requested: pauseRequested,
+          overall_pct: overallPct,
+        };
         const detail = imageSearchDetail(value, root);
         if (detail) value = { ...value, image_search_detail: detail };
       }

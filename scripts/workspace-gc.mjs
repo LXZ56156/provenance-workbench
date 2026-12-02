@@ -24,11 +24,41 @@ const PROTECTED_PATTERNS = [
   /^data\/twitter-match\/rejected-candidates/i,
   /^data\/mike\/labels/i,
   /^runs\/twitter-match-current/i,
+  /^runs\/twitter-workbench-frames-current/i,
   /^runs\/workspace-logs/i,
   /^runs\/\.workspace-supervisor\.json$/i,
   /^runs\/\.twitter-workbench-run\.lock$/i,
   /^project\.json$/i,
 ];
+
+function collectReferencedPrefixes(root) {
+  const refs = new Set();
+  const addPath = p => {
+    if (typeof p !== 'string' || !p) return;
+    const norm = p.replaceAll('\\', '/').replace(/^\/+/, '');
+    const parts = norm.split('/');
+    if (parts.length >= 2 && (parts[0] === 'runs' || parts[0] === 'reports')) {
+      refs.add(`${parts[0]}/${parts[1]}`);
+    }
+  };
+  try {
+    const resPath = path.join(root, 'runs', 'twitter-match-current', 'results.json');
+    if (fs.existsSync(resPath)) {
+      const data = JSON.parse(fs.readFileSync(resPath, 'utf8'));
+      for (const tk of data?.tasks || []) {
+        for (const f of tk?.frames || []) addPath(f);
+        for (const c of tk?.candidates || []) {
+          for (const pr of c?.previews || []) addPath(pr);
+          for (const ev of c?.sprite?.evidence_paths || []) addPath(ev);
+        }
+        for (const seg of Array.isArray(tk?.segments) ? tk.segments : []) {
+          for (const f of seg?.frames || []) addPath(f);
+        }
+      }
+    }
+  } catch { /* ignore */ }
+  return refs;
+}
 
 export function isProtectedRelativePath(rel) {
   const norm = String(rel || '').replaceAll('\\', '/').replace(/^\/+/, '');
@@ -76,11 +106,12 @@ export function planWorkspaceGc({
 } = {}) {
   const ageCutoffMs = nowMs - Math.max(1, maxAgeDays) * 86400000;
   const activeRunId = readActiveRunId(root);
+  const referencedPrefixes = collectReferencedPrefixes(root);
   const candidates = [];
 
   const pushCandidate = (category, absPath, reason) => {
     const rel = path.relative(root, absPath).replaceAll('\\', '/');
-    if (isProtectedRelativePath(rel)) return;
+    if (isProtectedRelativePath(rel) || referencedPrefixes.has(rel)) return;
     let st;
     try { st = fs.lstatSync(absPath); } catch { return; }
     if (st.isSymbolicLink()) return;

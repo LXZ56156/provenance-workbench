@@ -117,38 +117,37 @@ async function sampleNvidiaGpu() {
 
 async function sampleWinProcessesAndIgpu() {
   if (process.platform !== 'win32') return { processes: [], igpu_pct: null, warning: null };
-  const psScript = [
-    "$names = @('node','python','llama-server','ffmpeg');",
-    "$procs = Get-Process -ErrorAction SilentlyContinue | Where-Object { $names -contains $_.ProcessName } | Select-Object Id,ProcessName,@{N='MemMB';E={[math]::Round($_.WorkingSet64/1MB,1)}},@{N='CpuSec';E={[math]::Round(($_.CPU -as [double]),1)}},PriorityClass;",
-    "$igpu = $null;",
-    "try { $samples = (Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage','\\GPU Engine(*engtype_VideoDecode)\\Utilization Percentage' -ErrorAction Stop).CounterSamples; $igpu = [math]::Round(($samples | Measure-Object CookedValue -Sum).Sum, 1) } catch { $igpu = $null };",
-    "@{ processes = @($procs); igpu_pct = $igpu } | ConvertTo-Json -Compress -Depth 3",
-  ].join(' ');
-
-  for (const shellBin of ['pwsh', 'powershell.exe']) {
-    try {
-      const { stdout } = await execFileAsync(shellBin, ['-NoProfile', '-NonInteractive', '-Command', psScript], {
-        timeout: 3200,
-        windowsHide: true,
+  const wanted = new Set(['node.exe', 'python.exe', 'llama-server.exe', 'ffmpeg.exe']);
+  try {
+    const { stdout } = await execFileAsync('tasklist', ['/FO', 'CSV', '/NH'], {
+      timeout: 2500,
+      windowsHide: true,
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    const processes = [];
+    for (const rawLine of String(stdout || '').split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || !line.startsWith('"')) continue;
+      const cols = line.slice(1, -1).split('","');
+      if (cols.length < 5) continue;
+      const img = String(cols[0] || '').toLowerCase();
+      if (!wanted.has(img)) continue;
+      const pid = Number(cols[1] || 0);
+      const memKb = Number(String(cols[4] || '').replace(/[^\d]/g, '')) || 0;
+      if (!pid) continue;
+      processes.push({
+        pid,
+        name: img.replace(/\.exe$/i, ''),
+        mem_mb: Math.round((memKb / 1024) * 10) / 10,
+        cpu_s: 0,
+        priority: 'Normal',
       });
-      const parsed = JSON.parse(String(stdout || '{}').trim() || '{}');
-      const list = Array.isArray(parsed.processes) ? parsed.processes : (parsed.processes ? [parsed.processes] : []);
-      return {
-        processes: list.map(p => ({
-          pid: Number(p.Id || 0),
-          name: String(p.ProcessName || ''),
-          mem_mb: Number(p.MemMB || 0),
-          cpu_s: Number(p.CpuSec || 0),
-          priority: String(p.PriorityClass || ''),
-        })).sort((a, b) => b.mem_mb - a.mem_mb).slice(0, 16),
-        igpu_pct: parsed.igpu_pct !== null && parsed.igpu_pct !== undefined && Number.isFinite(Number(parsed.igpu_pct))
-          ? Math.min(100, Math.max(0, Number(parsed.igpu_pct)))
-          : null,
-        warning: null,
-      };
-    } catch { /* try next shell */ }
+    }
+    processes.sort((a, b) => b.mem_mb - a.mem_mb);
+    return { processes: processes.slice(0, 16), igpu_pct: null, warning: null };
+  } catch {
+    return { processes: [], igpu_pct: null, warning: 'Windows 进程采样暂不可用，已自动降级' };
   }
-  return { processes: [], igpu_pct: null, warning: 'Windows 进程与核显采样暂不可用，已自动降级' };
 }
 
 export function resolveActivePipeline(root = ROOT) {
