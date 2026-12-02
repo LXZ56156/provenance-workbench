@@ -7,12 +7,49 @@
  * - Zero external dependencies; works on Node 18/20/22+
  */
 import http from 'node:http';
+import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { URL } from 'node:url';
+import { URL, fileURLToPath, pathToFileURL } from 'node:url';
+import { checkServicesStatus, ensureWorkspaceServices, serveSharedAsset } from '../../scripts/lib/workspace-services.mjs';
 
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PORT = Number(process.argv.includes('--port') ? process.argv[process.argv.indexOf('--port') + 1] : (process.env.STUDIO_SHELL_PORT || 8789));
 const HOST = '127.0.0.1';
 const ALLOWED_PORTS = new Set([8790, 8791, 8792, 8793]);
+
+function localWriteAllowed(req, port) {
+  const host = req.headers.host || '';
+  if (host && !/^((127\.0\.0\.1|localhost)(:\d+)?)$/i.test(host)) return false;
+  const origin = req.headers.origin;
+  if (origin) {
+    try {
+      const u = new URL(origin);
+      if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') return false;
+      if (port && u.port && Number(u.port) !== Number(port)) return false;
+    } catch {
+      return false;
+    }
+  }
+  const site = req.headers['sec-fetch-site'];
+  return !site || site === 'same-origin' || site === 'none';
+}
+
+function readJsonBody(req, limit = 32 * 1024) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', chunk => {
+      total += chunk.length;
+      if (total > limit) { req.destroy(); resolve({}); return; }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); }
+      catch { resolve({}); }
+    });
+    req.on('error', () => resolve({}));
+  });
+}
 
 const SHELL_HTML = `<!doctype html>
 <html lang="zh-CN">
@@ -84,6 +121,9 @@ const SHELL_HTML = `<!doctype html>
       });
       stage.appendChild(f);
       frames[port] = f;
+    } else if (frameErrored[port]) {
+      delete frameErrored[port];
+      f.src = desiredPath;
     } else if (targetUrl && targetUrl.includes('?')) {
       try {
         f.contentWindow?.postMessage({ type: 'v9-deep-link', url: targetUrl }, '*');
@@ -118,7 +158,9 @@ const SHELL_HTML = `<!doctype html>
 
   window.addEventListener('message', ev => {
     const d = ev.data || {};
-    if (d.type === 'v9-switch-port' && d.port) {
+    if (d.type === 'v12-frame-error' && d.port) {
+      frameErrored[Number(d.port)] = true;
+    } else if (d.type === 'v9-switch-port' && d.port) {
       switchPort(d.port, d.url || '', d.fromContext || null);
     } else if (d.type === 'v12-return-back' && d.port) {
       delete returnContexts[activePort];
@@ -197,7 +239,7 @@ function buildProxyPatchScript(targetPort) {
       const hrefVal = link.getAttribute('href') || link.href || '';
       let fromContext = null;
       if (hrefVal.includes('?') && ${targetPort} !== port) {
-        const names = { 8790: '8790 工作台', 8791: '8791 片库', 8792: '8792 网盘' };
+        const names = { 8790: '8790 工作台', 8791: '8791 片库', 8792: '8792 网盘', 8793: '8793 任务监视' };
         let detail = '';
         try {
           if (${targetPort} === 8790 && typeof window.getWorkbench === 'function') {
@@ -307,11 +349,18 @@ export function proxyRequest(req, res, targetPort, restPath) {
 
   proxyReq.on('error', () => {
     if (res.headersSent) return;
-    res.writeHead(503, { 'content-type': 'text/html; charset=utf-8' });
-    res.end(`<!doctype html><meta charset="utf-8"><body style="background:#0a0a0c;color:#f4f4f6;font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center;max-width:440px;padding:24px"><h2 style="margin:0 0 8px">本地服务 ${targetPort} 尚未启动</h2><p style="color:#9898a6;font-size:13px;line-height:1.6;margin:0 0 18px">可点击下方按钮尝试通过在线服务后台拉起 ${targetPort}，或运行「一键启动全部功能.cmd」后刷新。</p><button id="wakeBtn" style="height:36px;padding:0 16px;border-radius:9px;border:0;background:#f4f4f6;color:#0a0a0c;font-weight:600;cursor:pointer">唤醒 ${targetPort} 并重试</button><p id="wakeMsg" style="color:#9898a6;font-size:12px;margin-top:12px"></p></div><script>document.getElementById('wakeBtn').onclick=async function(){this.disabled=true;const m=document.getElementById('wakeMsg');m.textContent='正在尝试唤醒服务…';for(const p of [8790,8791,8792]){if(p===${targetPort})continue;try{const r=await fetch('/proxy/'+p+'/api/ensure-services',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({targets:[${targetPort}]})}).then(x=>x.json());if(r&&r.services&&r.services[${targetPort}]){location.reload();return;}}catch{}}m.textContent='自动唤醒失败，请运行「一键启动全部功能.cmd」后刷新。';this.disabled=false;};</script></body>`);
+    const isApi = String(restPath || '').startsWith('/api/');
+    if (isApi) {
+      res.writeHead(503, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ ok: false, error: 'UPSTREAM_UNAVAILABLE', port: targetPort }));
+      return;
+    }
+    res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(`<!doctype html><meta charset="utf-8"><body style="background:#0a0a0c;color:#f4f4f6;font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center;max-width:440px;padding:24px"><h2 style="margin:0 0 8px">本地服务 ${targetPort} 尚未启动</h2><p style="color:#9898a6;font-size:13px;line-height:1.6;margin:0 0 18px">可点击下方按钮由 8789 壳层后台拉起 ${targetPort}，或运行「一键启动全部功能.cmd」后刷新。</p><button id="wakeBtn" style="height:36px;padding:0 16px;border-radius:9px;border:0;background:#f4f4f6;color:#0a0a0c;font-weight:600;cursor:pointer">唤醒 ${targetPort} 并重试</button><p id="wakeMsg" style="color:#9898a6;font-size:12px;margin-top:12px"></p></div><script>try{window.parent&&window.parent!==window&&window.parent.postMessage({type:'v12-frame-error',port:${targetPort}},'*');}catch{}document.getElementById('wakeBtn').onclick=async function(){this.disabled=true;const m=document.getElementById('wakeMsg');m.textContent='正在后台拉起服务 ${targetPort}…';try{const r=await fetch('/api/ensure-services',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({targets:[${targetPort}]})}).then(x=>x.json());if(r&&r.services&&r.services[${targetPort}]){location.reload();return;}}catch{}m.textContent='自动唤醒超时，请运行「一键启动全部功能.cmd」后刷新。';this.disabled=false;};</script></body>`);
   });
 
-  proxyReq.setTimeout(30000, () => {
+  const reqTimeoutMs = String(restPath || '').startsWith('/api/') ? 180000 : 30000;
+  proxyReq.setTimeout(reqTimeoutMs, () => {
     proxyReq.destroy(new Error('Upstream timeout'));
   });
   res.on('close', () => {
@@ -320,11 +369,38 @@ export function proxyRequest(req, res, targetPort, restPath) {
   req.pipe(proxyReq);
 }
 
-export function createStudioShellServer({ port = PORT, host = HOST } = {}) {
-  const server = http.createServer((req, res) => {
+export function createStudioShellServer({ port = PORT, host = HOST, root = ROOT } = {}) {
+  const server = http.createServer(async (req, res) => {
     const u = new URL(req.url || '/', `http://${host}:${port}`);
+    if (req.method === 'GET' && (u.pathname === '/favicon.ico' || u.pathname.startsWith('/shared/'))) {
+      if (serveSharedAsset(root, u.pathname, res)) return;
+    }
+    if (req.method === 'GET' && u.pathname === '/api/health') {
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ ok: true, service: 'studio-shell', port: server.address()?.port || port }));
+      return;
+    }
+    if (req.method === 'GET' && u.pathname === '/api/services-status') {
+      const services = await checkServicesStatus([8790, 8791, 8792, 8793]);
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ ok: true, services }));
+      return;
+    }
+    if (req.method === 'POST' && u.pathname === '/api/ensure-services') {
+      if (!localWriteAllowed(req, server.address()?.port || port)) {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'local same-origin request required' }));
+        return;
+      }
+      const body = await readJsonBody(req);
+      const targets = Array.isArray(body?.targets) && body.targets.length ? body.targets : [8790, 8791, 8792, 8793];
+      const services = await ensureWorkspaceServices({ root, targets });
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ ok: true, services }));
+      return;
+    }
     if (u.pathname === '/' || u.pathname === '/index.html') {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       res.end(SHELL_HTML);
       return;
     }
@@ -345,9 +421,6 @@ export function createStudioShellServer({ port = PORT, host = HOST } = {}) {
   });
   return server;
 }
-
-import { pathToFileURL } from 'node:url';
-import path from 'node:path';
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const server = createStudioShellServer({ port: PORT, host: HOST });
