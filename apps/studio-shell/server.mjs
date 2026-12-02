@@ -72,13 +72,14 @@ const SHELL_HTML = `<!doctype html>
 </head>
 <body>
 <div class="stage" id="stage">
-  <div class="boot-msg" id="bootMsg">正在连接本地三端工作台服务 (8790 / 8791 / 8792)…</div>
+  <div class="boot-msg" id="bootMsg">正在连接本地四端工作台服务 (8790 / 8791 / 8792 / 8793)…</div>
 </div>
 <script>
 (() => {
   const stage = document.getElementById('stage');
   const bootMsg = document.getElementById('bootMsg');
   const frames = {};
+  const frameErrored = {};
   const bgTasks = {};
   const returnContexts = {};
   let activePort = Number(new URLSearchParams(location.search).get('app')) || 8790;
