@@ -128,7 +128,9 @@
   async function refreshTelemetry() {
     if (document.hidden) return;
     try {
-      const res = await fetch('/api/telemetry', { cache: 'no-store' });
+      const lastTs = lastHist.length ? lastHist[lastHist.length - 1]?.ts : '';
+      const q = lastTs ? ('?since=' + encodeURIComponent(lastTs)) : '';
+      const res = await fetch('/api/telemetry' + q, { cache: 'no-store' });
       const data = await res.json();
       if (!data.ok) return;
 
@@ -244,7 +246,16 @@
       }
 
       const latest = data.latest || {};
-      lastHist = data.history || [];
+      const incomingHist = Array.isArray(data.history) ? data.history : [];
+      if (data.incremental && lastHist.length) {
+        const lastExistingTs = lastHist[lastHist.length - 1]?.ts || '';
+        for (const pt of incomingHist) {
+          if (pt?.ts && pt.ts > lastExistingTs) lastHist.push(pt);
+        }
+        if (lastHist.length > 450) lastHist = lastHist.slice(-450);
+      } else {
+        lastHist = incomingHist;
+      }
       const slice = lastHist.slice(-winSize);
       const avg = field => {
         const ns = slice.map(x => x[field]).filter(v => v != null && Number.isFinite(v));

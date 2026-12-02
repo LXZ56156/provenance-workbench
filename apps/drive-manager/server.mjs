@@ -299,6 +299,42 @@ export async function createDriveManagerServer({
     height_asc: "CASE WHEN kind = 'folder' THEN 0 ELSE 1 END ASC, COALESCE(height, 0) ASC, COALESCE(size, 0) ASC, path ASC",
   };
 
+  const browseMetaCache = { sig: '', dupIds: null, sceneMap: null };
+  function getBrowseMeta() {
+    let sig = '';
+    try {
+      const dv = driveDb.prepare('PRAGMA data_version').get()?.data_version ?? 0;
+      const tc = driveDb.prepare('SELECT total_changes() AS tc').get()?.tc ?? 0;
+      sig = `${dv}:${tc}`;
+    } catch {
+      sig = String(Date.now());
+    }
+    if (browseMetaCache.sig === sig && browseMetaCache.dupIds && browseMetaCache.sceneMap) {
+      return browseMetaCache;
+    }
+    const dupIds = new Set();
+    for (const g of listDedupGroups(driveDb, { status: 'open' })) {
+      try {
+        const ev = JSON.parse(g.evidence_json || '{}');
+        for (const t of ev.targets || []) if (t?.file_id) dupIds.add(t.file_id);
+      } catch { /* ignore */ }
+    }
+    const sceneMap = new Map();
+    const scRows = driveDb.prepare(`
+      SELECT file_id, scene_id, tier, score, evidence_json
+      FROM scene_cloud
+      ORDER BY CASE tier WHEN 'complete' THEN 3 WHEN 'clip' THEN 2 ELSE 1 END DESC,
+               COALESCE(score, 0) DESC, updated_at DESC
+    `).all();
+    for (const sc of scRows) {
+      if (sc?.file_id && !sceneMap.has(sc.file_id)) sceneMap.set(sc.file_id, sc);
+    }
+    browseMetaCache.sig = sig;
+    browseMetaCache.dupIds = dupIds;
+    browseMetaCache.sceneMap = sceneMap;
+    return browseMetaCache;
+  }
+
   function queryBrowse(url) {
     const prefix = String(url.searchParams.get('prefix') || '').replace(/^\/+|\/+$/g, '');
     const q = String(url.searchParams.get('q') || '').trim();
@@ -330,24 +366,7 @@ export async function createDriveManagerServer({
       params.push(Math.round(minSizeMb * 1024 * 1024));
     }
 
-    const dupIds = new Set();
-    for (const g of listDedupGroups(driveDb, { status: 'open' })) {
-      try {
-        const ev = JSON.parse(g.evidence_json || '{}');
-        for (const t of ev.targets || []) if (t?.file_id) dupIds.add(t.file_id);
-      } catch { /* ignore */ }
-    }
-
-    const sceneMap = new Map();
-    const scRows = driveDb.prepare(`
-      SELECT file_id, scene_id, tier, score, evidence_json
-      FROM scene_cloud
-      ORDER BY CASE tier WHEN 'complete' THEN 3 WHEN 'clip' THEN 2 ELSE 1 END DESC,
-               COALESCE(score, 0) DESC, updated_at DESC
-    `).all();
-    for (const sc of scRows) {
-      if (sc?.file_id && !sceneMap.has(sc.file_id)) sceneMap.set(sc.file_id, sc);
-    }
+    const { dupIds, sceneMap } = getBrowseMeta();
 
     const VIDEO_FILE_RE = PLAYABLE_VIDEO_RE;
     function suggestCatalogSearchQuery(row) {

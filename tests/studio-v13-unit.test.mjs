@@ -11,6 +11,8 @@ import { rotateLogIfNeeded, writeJsonAtomic } from '../scripts/lib/fs-atomic.mjs
 import { handlePikPakAuthRoutes, parseDeviceLoginOutput } from '../scripts/lib/pikpak-cli.mjs';
 import { isOwnedProcess, startParentWatchdog } from '../scripts/lib/process-watchdog.mjs';
 import { buildPendingReport, readLogTail, startTaskMonitorServer } from '../scripts/lib/task-monitor.mjs';
+import { createMikeWorkbenchServer, mikeWorkbenchAddress } from '../scripts/lib/mike-workbench.mjs';
+import { isProtectedRelativePath, planWorkspaceGc } from '../scripts/workspace-gc.mjs';
 
 test('V13 M1: fs-atomic writes JSON atomically and rotates oversized log files', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'v13-atomic-'));
@@ -187,4 +189,67 @@ test('V13 M4: drive-manager async sync-folder tracks progress and invalidates fo
     await new Promise(r => server.close(r));
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 });
   }
+});
+
+test('V13.1: 8790 /api/results supports ETag/304 & gzip, and blocks cross-origin POSTs', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'v13-1-8790-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const resultsFile = path.join(root, 'results.json');
+  fs.writeFileSync(resultsFile, JSON.stringify({
+    schema_version: 1,
+    tasks: [{ task_id: 'TW-1001', stage: 'needs_review', candidates: [], best: null }],
+  }));
+  const server = await createMikeWorkbenchServer({ root, resultsFile });
+  try {
+    const base = mikeWorkbenchAddress(server);
+    const res1 = await fetch(`${base}/api/results`, { headers: { 'accept-encoding': 'gzip' } });
+    assert.equal(res1.status, 200);
+    const etag = res1.headers.get('etag');
+    assert.ok(etag, 'ETag header must be present');
+    const data = await res1.json();
+    assert.equal(data.tasks.length, 1);
+
+    const res304 = await fetch(`${base}/api/results`, { headers: { 'if-none-match': etag } });
+    assert.equal(res304.status, 304);
+
+    // Cross-origin POST must be rejected with 403
+    const csrfRes = await fetch(`${base}/api/ignore`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: 'https://evil.example',
+        'sec-fetch-site': 'cross-site',
+      },
+      body: JSON.stringify({ task_id: 'TW-1001', ignored: true }),
+    });
+    assert.equal(csrfRes.status, 403);
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise(r => server.close(r));
+  }
+});
+
+test('V13.1: workspace-gc protects active DBs/labels and only plans stale artifacts', t => {
+  assert.equal(isProtectedRelativePath('data/catalog.sqlite'), true);
+  assert.equal(isProtectedRelativePath('data/drive-state.sqlite-wal'), true);
+  assert.equal(isProtectedRelativePath('data/twitter-match/labels/TW-0001.json'), true);
+  assert.equal(isProtectedRelativePath('runs/twitter-match-current/results.json'), true);
+  assert.equal(isProtectedRelativePath('project.json'), true);
+  assert.equal(isProtectedRelativePath('scratch/old-temp.log'), false);
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'v13-1-gc-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'scratch'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'data'), { recursive: true });
+  const oldScratch = path.join(root, 'scratch', 'stale.txt');
+  const protectedDb = path.join(root, 'data', 'catalog.sqlite');
+  fs.writeFileSync(oldScratch, 'stale data');
+  fs.writeFileSync(protectedDb, 'db bytes');
+  const past = new Date(Date.now() - 30 * 86400000);
+  fs.utimesSync(oldScratch, past, past);
+  fs.utimesSync(protectedDb, past, past);
+
+  const plan = planWorkspaceGc({ root, maxAgeDays: 14 });
+  assert.equal(plan.candidates.some(c => c.path === 'scratch/stale.txt'), true);
+  assert.equal(plan.candidates.some(c => c.path.includes('catalog.sqlite')), false);
 });

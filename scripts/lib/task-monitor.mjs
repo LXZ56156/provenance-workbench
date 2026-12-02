@@ -694,6 +694,24 @@ export async function startTaskMonitorServer({
 } = {}) {
   const sampler = new TelemetrySampler({ root, enableSystemProbes, sampleIntervalMs });
   sampler.start();
+  let pendingCache = { key: '', data: null };
+  const statSig = p => {
+    try { const st = fs.statSync(p); return `${st.mtimeMs}:${st.size}`; } catch { return '0'; }
+  };
+  const getPendingCached = pipe => {
+    const runId = pipe?.run_id || '';
+    const key = [
+      runId,
+      statSig(path.join(root, 'runs', 'twitter-match-current', 'results.json')),
+      statSig(path.join(root, 'runs', 'twitter-match-current', 'batch-state.json')),
+      runId ? statSig(path.join(root, 'runs', runId, 'run-state.json')) : '0',
+      statSig(path.join(root, 'data', 'twitter-match', 'labels')),
+    ].join('|');
+    if (pendingCache.key === key && pendingCache.data) return pendingCache.data;
+    const data = buildPendingReport(root, pipe, sampler.vlmStats);
+    pendingCache = { key, data };
+    return data;
+  };
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
@@ -716,11 +734,16 @@ export async function startTaskMonitorServer({
       ]);
       const pipeline = resolveActivePipeline(root);
       const liveProgress = parseLiveProgress(root, pipeline, sampler.vlmStats);
+      const since = url.searchParams.get('since') || '';
+      const historyOut = since
+        ? sampler.history.filter(pt => pt?.ts && pt.ts > since)
+        : sampler.history;
       return json(res, 200, {
         ok: true,
         now_utc: new Date().toISOString(),
         latest: sampler.history[sampler.history.length - 1] || null,
-        history: sampler.history,
+        history: historyOut,
+        incremental: Boolean(since),
         processes: sampler.latestProcesses,
         probe_warning: sampler.probeWarning,
         pipeline,
@@ -741,7 +764,7 @@ export async function startTaskMonitorServer({
     }
     if (req.method === 'GET' && url.pathname === '/api/pending') {
       const pipe = resolveActivePipeline(root);
-      return json(res, 200, { ok: true, ...buildPendingReport(root, pipe, sampler.vlmStats) });
+      return json(res, 200, { ok: true, ...getPendingCached(pipe) });
     }
     if (req.method === 'POST' && url.pathname === '/api/ensure-services') {
       if (!localWriteAllowed(req, server)) return json(res, 403, { ok: false, error: 'local same-origin required' });

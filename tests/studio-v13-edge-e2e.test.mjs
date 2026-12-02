@@ -83,6 +83,7 @@ test('V13 Full-Suite Real Edge CDP E2E: 8789 shell + 8790/8791/8792/8793 switchi
     const pending = new Map();
     const jsExceptions = [];
     const consoleErrors = [];
+    const networkErrors = [];
     ws.onmessage = ev => {
       const d = JSON.parse(ev.data);
       if (d.id && pending.has(d.id)) {
@@ -94,6 +95,12 @@ test('V13 Full-Suite Real Edge CDP E2E: 8789 shell + 8790/8791/8792/8793 switchi
       }
       if (d.method === 'Log.entryAdded' && d.params?.entry?.level === 'error') {
         consoleErrors.push(d.params.entry.text || 'console error');
+      }
+      if (d.method === 'Network.responseReceived') {
+        const resp = d.params?.response;
+        if (resp && resp.status >= 400 && String(resp.url || '').startsWith('http://127.0.0.1:')) {
+          networkErrors.push(`${resp.status} ${resp.url}`);
+        }
       }
     };
 
@@ -113,6 +120,7 @@ test('V13 Full-Suite Real Edge CDP E2E: 8789 shell + 8790/8791/8792/8793 switchi
     await cdp('Runtime.enable');
     await cdp('Page.enable');
     await cdp('Log.enable');
+    await cdp('Network.enable');
     await new Promise(r => setTimeout(r, 1500));
 
     // 1. Switch across all 4 apps and verify 3 viewports have ZERO horizontal overflow
@@ -178,9 +186,41 @@ test('V13 Full-Suite Real Edge CDP E2E: 8789 shell + 8790/8791/8792/8793 switchi
     })()`);
     assert.equal(crumbVisible, true, 'Return breadcrumb must appear on cross-app deep link');
 
-    // 6. Verify 0 JS exceptions & 0 console errors
+    // 5b. Open 8791 scene detail modal inside 8789 shell and verify ZERO broken images & ZERO 404s
+    await evalJs(`window.postMessage({ proto: 'studio-v2', type: 'nav:switch', payload: { port: 8791 } }, location.origin)`);
+    await new Promise(r => setTimeout(r, 800));
+    const modalCheck = await evalJs(`(async () => {
+      const doc = document.getElementById('studio-frame-8791')?.contentDocument;
+      if (!doc) return { err: 'no 8791 doc' };
+      const card = doc.querySelector('.card');
+      if (!card) return { err: 'no card' };
+      card.click();
+      await new Promise(r => setTimeout(r, 900));
+      const modal = doc.getElementById('sceneModal') || doc.querySelector('.modal.open, dialog[open]');
+      const imgs = [...doc.querySelectorAll('img')].filter(im => Boolean(im.getAttribute('src')));
+      const broken = imgs.filter(im => im.complete && im.naturalWidth === 0).map(im => im.getAttribute('src'));
+      return { opened: Boolean(modal), totalImgs: imgs.length, brokenCount: broken.length, broken: broken.slice(0, 5) };
+    })()`);
+    assert.equal(modalCheck.err, undefined, `8791 modal check error: ${modalCheck.err}`);
+    assert.equal(modalCheck.brokenCount, 0, `8791 modal produced broken images: ${JSON.stringify(modalCheck.broken)}`);
+
+    // 5c. Verify 8790 /api/results warm latency (< 500ms), gzip compression, and ETag/304
+    await fetch('http://127.0.0.1:8790/api/results'); // ensure warm
+    const t0 = performance.now();
+    const warmRes = await fetch('http://127.0.0.1:8789/proxy/8790/api/results', { headers: { 'accept-encoding': 'gzip' } });
+    await warmRes.arrayBuffer();
+    const warmMs = Math.round(performance.now() - t0);
+    assert.equal(warmRes.status, 200);
+    assert.ok(warmMs < 500, `8790 /api/results warm latency too slow: ${warmMs}ms`);
+    const etag = warmRes.headers.get('etag');
+    assert.ok(etag, '8790 /api/results must return ETag');
+    const notMod = await fetch('http://127.0.0.1:8789/proxy/8790/api/results', { headers: { 'if-none-match': etag } });
+    assert.equal(notMod.status, 304, '8790 /api/results must honor If-None-Match with 304');
+
+    // 6. Verify 0 JS exceptions, 0 console errors, and 0 local HTTP 4xx/5xx errors
     assert.deepEqual(jsExceptions, [], `Unexpected JS exceptions: ${JSON.stringify(jsExceptions)}`);
     assert.deepEqual(consoleErrors, [], `Unexpected console errors: ${JSON.stringify(consoleErrors)}`);
+    assert.deepEqual(networkErrors, [], `Unexpected local HTTP 4xx/5xx responses: ${JSON.stringify(networkErrors)}`);
 
     // 7. Verify standalone direct access to 8793 without shell
     const directRes = await fetch('http://127.0.0.1:8793/');

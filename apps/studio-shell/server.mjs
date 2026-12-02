@@ -83,7 +83,10 @@ function serveShellStatic(pathname, res) {
 
 export function proxyRequest(req, res, targetPort, restPath) {
   const headers = { ...req.headers, host: `127.0.0.1:${targetPort}` };
-  delete headers['accept-encoding'];
+  // Only strip accept-encoding for non-API requests (HTML needs in-flight script injection)
+  if (!String(restPath || '').startsWith('/api/')) {
+    delete headers['accept-encoding'];
+  }
   if (headers.origin) {
     headers.origin = `http://127.0.0.1:${targetPort}`;
   }

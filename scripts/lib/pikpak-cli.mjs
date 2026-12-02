@@ -76,7 +76,19 @@ function stopActiveLoginChild() {
   };
 }
 
-export function checkPikPakAuth({ executable = cliPath, timeout = 15000 } = {}) {
+let authStatusCache = { at: 0, executable: null, value: null };
+const AUTH_CACHE_TTL_MS = 30000;
+
+export function clearPikPakAuthCache() {
+  authStatusCache = { at: 0, executable: null, value: null };
+}
+
+export function checkPikPakAuth({ executable = cliPath, timeout = 15000, fresh = false } = {}) {
+  const runningNow = isLoginRunning();
+  if (!fresh && !runningNow && authStatusCache.value && authStatusCache.executable === executable
+      && (Date.now() - authStatusCache.at) < AUTH_CACHE_TTL_MS) {
+    return Promise.resolve({ ...authStatusCache.value, cached: true });
+  }
   return new Promise((resolve) => {
     execFile(executable, ['auth', 'status', '-F', 'json'], {
       encoding: 'utf8',
@@ -91,7 +103,7 @@ export function checkPikPakAuth({ executable = cliPath, timeout = 15000 } = {}) 
       const loggedIn = Boolean(parsed?.logged_in === true && !error);
       const running = isLoginRunning();
       if (loggedIn && running) stopActiveLoginChild();
-      resolve({
+      const result = {
         logged_in: loggedIn,
         account: parsed?.email || parsed?.username || parsed?.name || null,
         name: parsed?.name || null,
@@ -102,13 +114,18 @@ export function checkPikPakAuth({ executable = cliPath, timeout = 15000 } = {}) 
         verification_url: (!loggedIn && running) ? activeLoginState.verificationUrl : null,
         device_code: (!loggedIn && running) ? activeLoginState.deviceCode : null,
         error: error && !parsed ? (error.killed ? 'TIMEOUT' : 'CLI_FAILED') : null,
-      });
+      };
+      if (!result.login_in_progress && !result.error) {
+        authStatusCache = { at: Date.now(), executable, value: result };
+      }
+      resolve(result);
     });
   });
 }
 
 export async function startPikPakAuthLogin({ executable = cliPath, method = 'browser', force = false } = {}) {
-  const status = await checkPikPakAuth({ executable });
+  clearPikPakAuthCache();
+  const status = await checkPikPakAuth({ executable, fresh: true });
   if (status.logged_in) {
     return {
       ok: true,
@@ -225,7 +242,9 @@ export async function handlePikPakAuthRoutes(req, res, pathname, {
   startLogin = startPikPakAuthLogin,
 } = {}) {
   if (req.method === 'GET' && pathname === '/api/pikpak-auth/status') {
-    const status = await checkAuth({ executable });
+    let fresh = false;
+    try { fresh = new URL(req.url || '/', 'http://127.0.0.1').searchParams.get('fresh') === '1'; } catch {}
+    const status = await checkAuth({ executable, fresh });
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     res.end(JSON.stringify({ ok: true, ...status }));
     return true;

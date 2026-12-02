@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import { openCatalogDb } from './catalog-db.mjs';
 import { loadSceneCloudMap, openDriveState } from './drive-state.mjs';
 import { writeJsonAtomic as writeJsonAtomicSafe } from './fs-atomic.mjs';
@@ -610,6 +611,57 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
     if (site && site !== 'same-origin') return false;
     return Boolean(origin || site);
   }
+  function localPostAllowed(request, srv) {
+    const origin = request.headers.origin;
+    const site = request.headers['sec-fetch-site'];
+    const actualPort = srv?.address?.()?.port || port;
+    const allowedOrigins = new Set([
+      `http://127.0.0.1:${actualPort}`,
+      `http://localhost:${actualPort}`,
+      `http://${host}:${actualPort}`,
+      'http://127.0.0.1:8789',
+      'http://localhost:8789',
+    ]);
+    if (origin && !allowedOrigins.has(origin)) return false;
+    if (site && site !== 'same-origin' && site !== 'none') return false;
+    if (origin || site) return true;
+    const reqHost = String(request.headers.host || '').trim().toLowerCase();
+    return reqHost.startsWith('127.0.0.1:') || reqHost.startsWith('localhost:') || reqHost === '127.0.0.1' || reqHost === 'localhost';
+  }
+  let resultsCacheGen = 0;
+  let resultsCache = { stamp: '', etag: '', jsonBuf: null, gzipBuf: null };
+  const statSig = p => {
+    try { const st = fs.statSync(p); return `${st.mtimeMs}:${st.size}`; } catch { return '0'; }
+  };
+  function computeResultsStamp() {
+    return [
+      resultsCacheGen,
+      statSig(resultsFile),
+      statSig(path.join(root, 'data/drive-state.sqlite')),
+      statSig(path.join(root, 'data/drive-state.sqlite-wal')),
+      statSig(path.join(root, 'data/catalog.sqlite')),
+      statSig(path.join(root, 'data/catalog-explorer/scene-equivalents.json')),
+      statSig(path.join(root, labelsDir)),
+      statSig(path.join(root, 'data/twitter-match/ignore')),
+      statSig(path.join(root, 'data/twitter-match/rejected-candidates')),
+    ].join('|');
+  }
+  function invalidateResultsCache() {
+    resultsCacheGen += 1;
+    resultsCache = { stamp: '', etag: '', jsonBuf: null, gzipBuf: null };
+  }
+  function getResultsPayload() {
+    const stamp = computeResultsStamp();
+    if (resultsCache.stamp === stamp && resultsCache.jsonBuf && resultsCache.gzipBuf) {
+      return resultsCache;
+    }
+    const data = readResults(resultsFile, root, labelsDir);
+    const jsonBuf = Buffer.from(JSON.stringify(data), 'utf8');
+    const gzipBuf = zlib.gzipSync(jsonBuf, { level: 4 });
+    const etag = '"' + crypto.createHash('sha1').update(stamp).update(String(jsonBuf.length)).digest('hex').slice(0, 16) + '"';
+    resultsCache = { stamp, etag, jsonBuf, gzipBuf };
+    return resultsCache;
+  }
   function runnerBusy() {
     if (activeRun?.child && processAlive(activeRun.child.pid)) return true;
     const owner = readJson(runnerLockPath, null);
@@ -680,10 +732,48 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
     }
     if (handleUiPrefsRequest(root, request, response, url.pathname)) return;
     if (await handlePikPakAuthRoutes(request, response, url.pathname, { localWriteAllowed: req => localWriteAllowed(req, server) })) return;
+    if (request.method === 'POST') {
+      if (!localPostAllowed(request, server)) {
+        return json(response, 403, { ok: false, error: 'local same-origin request required' });
+      }
+      const origEnd = response.end.bind(response);
+      response.end = (...args) => {
+        invalidateResultsCache();
+        return origEnd(...args);
+      };
+    }
     if (request.method === 'GET' && serveSharedAsset(root, url.pathname, response)) return;
     if (request.method === 'GET' && serveWorkbenchAsset(url.pathname, response)) return;
     if (request.method === 'GET' && url.pathname === '/api/results') {
-      try { json(response, 200, readResults(resultsFile, root, labelsDir)); } catch (error) { json(response, 500, { error: String(error?.message || error) }); }
+      try {
+        const payload = getResultsPayload();
+        if (request.headers['if-none-match'] === payload.etag) {
+          response.writeHead(304, { etag: payload.etag, 'cache-control': 'no-cache' });
+          response.end();
+          return;
+        }
+        const acceptsGzip = /\bgzip\b/i.test(String(request.headers['accept-encoding'] || ''));
+        if (acceptsGzip) {
+          response.writeHead(200, {
+            'content-type': 'application/json; charset=utf-8',
+            'content-encoding': 'gzip',
+            'content-length': String(payload.gzipBuf.length),
+            vary: 'Accept-Encoding',
+            etag: payload.etag,
+            'cache-control': 'no-cache',
+          });
+          response.end(payload.gzipBuf);
+        } else {
+          response.writeHead(200, {
+            'content-type': 'application/json; charset=utf-8',
+            'content-length': String(payload.jsonBuf.length),
+            vary: 'Accept-Encoding',
+            etag: payload.etag,
+            'cache-control': 'no-cache',
+          });
+          response.end(payload.jsonBuf);
+        }
+      } catch (error) { json(response, 500, { error: String(error?.message || error) }); }
       return;
     }
     if (request.method === 'GET' && url.pathname === '/api/batch-state') {

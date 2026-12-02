@@ -91,7 +91,30 @@
     }
   }, true);
 
-  // 6. Intercept HTMLImageElement.prototype.src & setAttribute (zero-404 image rewrite)
+  // 6. Intercept HTMLImageElement.prototype.src, setAttribute, innerHTML & insertAdjacentHTML (zero-404 rewrite)
+  const rewriteHtmlAttrs = raw => {
+    if (typeof raw !== 'string') return raw;
+    if (!raw.includes('/media/') && !raw.includes('/api/')) return raw;
+    return raw.replace(
+      /(\b(?:src|href|poster)\s*=\s*)(["'])\/(media|api)\//gi,
+      '$1$2' + PREFIX + '/$3/',
+    );
+  };
+  const innerHtmlDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+  if (innerHtmlDesc && innerHtmlDesc.set && innerHtmlDesc.get) {
+    Object.defineProperty(Element.prototype, 'innerHTML', {
+      configurable: true,
+      enumerable: true,
+      get() { return innerHtmlDesc.get.call(this); },
+      set(val) { innerHtmlDesc.set.call(this, rewriteHtmlAttrs(val)); },
+    });
+  }
+  const origInsertAdjacentHTML = Element.prototype.insertAdjacentHTML;
+  if (typeof origInsertAdjacentHTML === 'function') {
+    Element.prototype.insertAdjacentHTML = function (position, text) {
+      return origInsertAdjacentHTML.call(this, position, rewriteHtmlAttrs(text));
+    };
+  }
   const srcDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
   if (srcDesc && srcDesc.set && srcDesc.get) {
     Object.defineProperty(HTMLImageElement.prototype, 'src', {
