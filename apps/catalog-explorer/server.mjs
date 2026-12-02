@@ -16,6 +16,7 @@ import { searchScene, femaleActors, mapCollectionTarget, rankOptimalSource } fro
 import { createDownloadsBackend, ensureDownloadFolder } from '../../scripts/lib/pikpak-downloads.mjs';
 import { resolveCollectionFile, isCloudFolder } from '../../scripts/lib/cloud-collection.mjs';
 import { buildArchiveName, parseName } from '../../scripts/lib/name-parse.mjs';
+import { startParentWatchdog } from '../../scripts/lib/process-watchdog.mjs';
 import { checkServicesStatus, ensureWorkspaceServices, handleUiPrefsRequest, resolvePythonExecutable, serveSharedAsset } from '../../scripts/lib/workspace-services.mjs';
 import {
   DEFAULT_DRIVE_STATE_PATH,
@@ -1941,4 +1942,15 @@ server.listen(PORT, HOST, () => {
     const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
     try { spawn(command, args, { detached: true, stdio: 'ignore' }).unref(); } catch { /* browser open is best-effort */ }
   }
+  const shutdown = () => {
+    try { db?.close(); } catch {}
+    try { driveDb?.close(); } catch {}
+    try { cloudDb?.close(); } catch {}
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 1200).unref();
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+  process.on('SIGBREAK', shutdown);
+  startParentWatchdog({ onParentGone: shutdown });
 });

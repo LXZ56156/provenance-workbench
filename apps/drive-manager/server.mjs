@@ -1331,9 +1331,14 @@ async function main() {
     const child = spawn('cmd', ['/c', 'start', '', baseUrl], { detached: true, stdio: 'ignore', windowsHide: true });
     child.unref();
   }
-  const shutdown = () => server.close(() => process.exit(0));
+  const shutdown = () => {
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 1200).unref();
+  };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  process.on('SIGBREAK', shutdown);
+  startParentWatchdog({ onParentGone: shutdown });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

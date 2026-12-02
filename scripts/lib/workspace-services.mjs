@@ -1,14 +1,17 @@
 /**
- * Shared local service health probing and on-demand launcher for the 3 PikPak apps:
+ * Shared local service health probing and on-demand launcher for the 4 PikPak apps:
  * - 8790: My Twitter 视觉匹配工作台
  * - 8791: Mike 片库检索
  * - 8792: PikPak 网盘管家
+ * - 8793: 任务与资源监视器
  */
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rotateLogIfNeeded, writeJsonAtomic } from './fs-atomic.mjs';
+import { inspectListeningPort, isOwnedProcess, killProcessTreeAsync } from './process-watchdog.mjs';
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const DEFAULT_SHARED_DIR = path.join(PROJECT_ROOT, 'apps', 'shared');
@@ -20,6 +23,7 @@ export const WORKSPACE_SERVICES = {
     scriptRel: path.join('scripts', 'twitter-match-launch.mjs'),
     args: ['--port', '8790', '--no-open', '--no-batch'],
     healthPath: '/api/health',
+    matchPatterns: ['twitter-match-launch.mjs'],
   },
   8791: {
     port: 8791,
@@ -27,6 +31,7 @@ export const WORKSPACE_SERVICES = {
     scriptRel: path.join('apps', 'catalog-explorer', 'server.mjs'),
     args: ['--port', '8791', '--auto-sync'],
     healthPath: '/api/health',
+    matchPatterns: ['catalog-explorer'],
   },
   8792: {
     port: 8792,
@@ -34,6 +39,7 @@ export const WORKSPACE_SERVICES = {
     scriptRel: path.join('apps', 'drive-manager', 'server.mjs'),
     args: ['--port', '8792'],
     healthPath: '/api/health',
+    matchPatterns: ['drive-manager'],
   },
   8793: {
     port: 8793,
@@ -41,14 +47,36 @@ export const WORKSPACE_SERVICES = {
     scriptRel: path.join('scripts', 'task-monitor-server.mjs'),
     args: ['--port', '8793', '--no-open'],
     healthPath: '/api/health',
+    matchPatterns: ['task-monitor-server.mjs', 'task-monitor'],
   },
 };
 
 export function pingLocalPort(port, healthPath = '/api/health', timeoutMs = 1500) {
   return new Promise(resolve => {
     const req = http.get({ host: '127.0.0.1', port, path: healthPath, timeout: timeoutMs, agent: false }, res => {
-      res.resume();
-      resolve(res.statusCode >= 200 && res.statusCode < 500);
+      if (res.statusCode !== 200) {
+        res.resume();
+        resolve(false);
+        return;
+      }
+      if (healthPath !== '/api/health') {
+        res.resume();
+        resolve(true);
+        return;
+      }
+      let buf = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => {
+        if (buf.length < 4096) buf += chunk;
+      });
+      res.on('end', () => {
+        try {
+          const parsed = JSON.parse(buf);
+          resolve(Boolean(parsed && parsed.ok === true));
+        } catch {
+          resolve(false);
+        }
+      });
     });
     req.on('error', () => resolve(false));
     req.on('timeout', () => { req.destroy(); resolve(false); });
@@ -68,6 +96,7 @@ export async function checkServicesStatus(targets = [8790, 8791, 8792, 8793]) {
 export async function ensureWorkspaceServices({ root, targets = [8790, 8791, 8792, 8793] } = {}) {
   const valid = [...new Set(targets.map(Number))].filter(p => WORKSPACE_SERVICES[p]);
   const services = {};
+  const supervisorPid = process.env.STUDIO_SUPERVISOR_PID || String(process.pid);
   for (const port of valid) {
     const cfg = WORKSPACE_SERVICES[port];
     let up = await pingLocalPort(port, cfg.healthPath);
@@ -75,20 +104,22 @@ export async function ensureWorkspaceServices({ root, targets = [8790, 8791, 879
     if (!up && fs.existsSync(scriptPath)) {
       const logDir = path.join(root, 'runs', 'workspace-logs');
       fs.mkdirSync(logDir, { recursive: true });
-      const logFd = fs.openSync(path.join(logDir, `${port}.log`), 'a');
+      const logPath = path.join(logDir, `${port}.log`);
+      rotateLogIfNeeded(logPath);
+      const logFd = fs.openSync(logPath, 'a');
       try {
         const child = spawn(process.execPath, [scriptPath, ...cfg.args], {
           cwd: root,
           detached: true,
           stdio: ['ignore', logFd, logFd],
           windowsHide: true,
-          env: { ...process.env },
+          env: { ...process.env, STUDIO_SUPERVISOR_PID: supervisorPid },
         });
         child.unref();
       } finally {
         fs.closeSync(logFd);
       }
-      for (let i = 0; i < 20; i += 1) {
+      for (let i = 0; i < 24; i += 1) {
         await new Promise(r => setTimeout(r, 250));
         if (await pingLocalPort(port, cfg.healthPath)) {
           up = true;
@@ -99,6 +130,26 @@ export async function ensureWorkspaceServices({ root, targets = [8790, 8791, 879
     services[port] = up;
   }
   return services;
+}
+
+export async function restartWorkspaceService({ root, port } = {}) {
+  const p = Number(port);
+  const cfg = WORKSPACE_SERVICES[p];
+  if (!cfg) return { ok: false, error: 'UNSUPPORTED_PORT', port: p };
+  const owners = inspectListeningPort(p);
+  const foreign = owners.filter(o => o.cmd && !isOwnedProcess(o, cfg.matchPatterns));
+  if (foreign.length) {
+    return { ok: false, error: 'PORT_OWNED_BY_FOREIGN_PROCESS', port: p, pids: foreign.map(f => f.pid) };
+  }
+  if (owners.length) {
+    await Promise.all(owners.map(o => killProcessTreeAsync(o.pid)));
+    for (let i = 0; i < 16; i += 1) {
+      await new Promise(r => setTimeout(r, 150));
+      if (!(await pingLocalPort(p, cfg.healthPath, 600))) break;
+    }
+  }
+  const services = await ensureWorkspaceServices({ root, targets: [p] });
+  return { ok: Boolean(services[p]), port: p, up: Boolean(services[p]), services };
 }
 
 const FAVICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f0a04b"/><stop offset="100%" stop-color="#e35d6a"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#g)"/><text x="16" y="22" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="900" font-size="18" fill="#161006">P</text></svg>';
@@ -163,11 +214,7 @@ export function writeUiPrefs(root, patch = {}) {
     updated_at: new Date().toISOString(),
   };
   try {
-    const file = uiPrefsFile(root);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
-    fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
-    fs.renameSync(tmp, file);
+    writeJsonAtomic(uiPrefsFile(root), next, 2);
   } catch { /* ignore in read-only or temp test dirs */ }
   return next;
 }

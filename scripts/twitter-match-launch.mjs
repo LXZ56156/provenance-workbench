@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMikeWorkbenchServer, mikeWorkbenchAddress } from './lib/mike-workbench.mjs';
+import { startParentWatchdog } from './lib/process-watchdog.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 function arg(name, fallback = null) {
@@ -194,6 +195,7 @@ function stop(code = 0) {
 process.on('SIGINT', () => stop(0));
 process.on('SIGTERM', () => stop(0));
 process.on('SIGBREAK', () => stop(0));
+startParentWatchdog({ onParentGone: () => stop(0) });
 
 console.log(JSON.stringify({
   workbench: mikeWorkbenchAddress(server),
