@@ -35,6 +35,13 @@ export const WORKSPACE_SERVICES = {
     args: ['--port', '8792'],
     healthPath: '/api/health',
   },
+  8793: {
+    port: 8793,
+    name: '8793 任务监视器',
+    scriptRel: path.join('scripts', 'task-monitor-server.mjs'),
+    args: ['--port', '8793', '--no-open'],
+    healthPath: '/api/health',
+  },
 };
 
 export function pingLocalPort(port, healthPath = '/api/health', timeoutMs = 1500) {

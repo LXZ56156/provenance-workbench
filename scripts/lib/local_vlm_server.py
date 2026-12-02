@@ -237,8 +237,8 @@ def ensure_local_vlm_server(
             attempts_moe = [("n_cpu_moe", 32), ("cpu_moe", None)]
     else:
         if size_gb <= 7.0:
-            # 9B Q4 紧凑模型：默认 20 层进显存（预留 ~2.7GB 显存给桌面 DWM 与其他应用，避免桌面卡顿）
-            attempts_moe = [("dense_ngl", int(os.environ.get("LOCAL_VLM_DENSE_NGL", "20"))), ("dense_ngl", 16), ("dense_ngl", 12), ("dense_ngl", 8)]
+            # 9B Q4 紧凑模型：默认 14 层进显存（预留 >3.5GB 显存给桌面 DWM 与视频硬解，避免看视频卡顿）
+            attempts_moe = [("dense_ngl", int(os.environ.get("LOCAL_VLM_DENSE_NGL", "14"))), ("dense_ngl", 12), ("dense_ngl", 8), ("dense_ngl", 4)]
         else:
             attempts_moe = [("dense_ngl", int(os.environ.get("LOCAL_VLM_DENSE_NGL", "12"))), ("dense_ngl", 4)]
 
@@ -252,8 +252,8 @@ def ensure_local_vlm_server(
         default_max_ram = "9.5"
     max_ram_gb = float(os.environ.get("LOCAL_VLM_MAX_RAM_GB", default_max_ram))
     cache_ram_mib = str(int(os.environ.get("LOCAL_VLM_CACHE_RAM_MIB", "384")))
-    prio = str(int(os.environ.get("LOCAL_VLM_PRIO", "-1")))
-    threads = str(int(os.environ.get("LOCAL_VLM_THREADS", "3")))
+    prio = str(max(-1, min(3, int(os.environ.get("LOCAL_VLM_PRIO", "-1")))))
+    threads = str(int(os.environ.get("LOCAL_VLM_THREADS", "2")))
     default_budget = "512" if resolved_tier == "precision_max" else "128"
     eff_budget = str(int(reasoning_budget if reasoning_budget is not None else os.environ.get("LOCAL_VLM_REASONING_BUDGET", default_budget)))
 

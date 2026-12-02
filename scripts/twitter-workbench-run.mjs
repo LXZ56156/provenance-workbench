@@ -23,6 +23,7 @@ import {
   buildFrameIndex, discoverTasks, nextTaskNumber, planIngest, readAllTasks, readScanFiles,
   selectTasksNeedingFrames, taskStub,
 } from './lib/twitter-workbench.mjs';
+import { applyProfileToEnv, readRuntimeProfile } from './lib/runtime-profile.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALLOWED_STAGES = ['scan', 'ingest', 'frames', 'match', 'image_search', 'leads', 'segments'];
@@ -95,9 +96,10 @@ function runProcess(command, args, { logFile, env = {}, onSpawn = null } = {}) {
   return new Promise((resolve, reject) => {
     const descriptor = fs.openSync(logFile, 'a');
     fs.writeSync(descriptor, `\n--- ${now()} ${command} ${args.join(' ')} ---\n`);
+    const profileEnv = applyProfileToEnv(readRuntimeProfile(ROOT), process.env);
     const child = spawn(command, args, {
       cwd: ROOT, windowsHide: true, stdio: ['ignore', descriptor, descriptor],
-      env: { ...process.env, ...env },
+      env: { ...profileEnv, ...env },
     });
     fs.closeSync(descriptor);
     if (onSpawn) onSpawn(child);
@@ -552,8 +554,9 @@ try {
       const result = await runProcess(python, args, { logFile: matchLog });
       const batchStatePath = path.join(ROOT, 'runs', 'twitter-match-current', 'batch-state.json');
       const batchState = readJson(batchStatePath, null);
+      const isPaused = result.code === 75 || fs.existsSync(pauseFile);
       updateStage('match', {
-        status: result.code === 0 ? 'complete' : 'error',
+        status: result.code === 0 ? 'complete' : (isPaused ? 'paused' : 'error'),
         finished_at_utc: now(),
         exit_code: result.code,
         targeted_tasks: preparedIds.length,
@@ -564,9 +567,11 @@ try {
         } : null,
         batch_state_ref: relative(batchStatePath),
         log_ref: relative(matchLog),
-        error: result.code === 0 ? undefined : `BATCH_EXIT_${result.code}`,
+        reason: isPaused ? 'pause_flag' : undefined,
+        error: (result.code === 0 || isPaused) ? undefined : `BATCH_EXIT_${result.code}`,
       });
       logLine(runLogPath, `match exit=${result.code} targeted=${preparedIds.length} batch=${batchState?.status || '?'}`);
+      if (isPaused) throw fail('PAUSED');
       if (result.code !== 0) throw fail('MATCH_FAILED', `exit ${result.code}`);
     }
   }
@@ -859,31 +864,56 @@ try {
       if (!fs.existsSync(python)) throw fail('VISION_PYTHON_MISSING');
       const segmentRunId = `${runId}-segments`;
       const segmentLog = path.join(runDir, 'segments.log');
+      const segmentProgressPath = path.join(ROOT, 'runs', segmentRunId, 'segments-progress.json');
       const args = [path.join(ROOT, 'scripts/twitter-segment-match.py'),
         '--run-id', segmentRunId, '--results', 'runs/twitter-match-current/results.json',
         '--catalog', 'data/catalog.sqlite', '--vlm-backend', vlmBackend, '--write'];
       if (noVlm) args.push('--no-vlm');
       if (segmentTaskIds?.length) args.push('--tasks', segmentTaskIds.join(','));
       else args.push('--all');
-      const result = await runProcess(python, args, { logFile: segmentLog });
+      const pollTimer = setInterval(() => {
+        const segProg = readJson(segmentProgressPath, null);
+        if (!segProg) return;
+        updateStage('segments', {
+          status: 'running',
+          progress: Number.isFinite(Number(segProg.progress)) ? Number(segProg.progress) : 0,
+          tasks_done: segProg.tasks_done ?? 0,
+          tasks_total: segProg.tasks_total ?? null,
+          tasks_compilation: segProg.tasks_compilation ?? 0,
+          segments: segProg.segments_done ?? 0,
+          auto_segments: segProg.auto_segments ?? 0,
+          review_segments: segProg.review_segments ?? 0,
+          current_task: segProg.current_task || null,
+        });
+      }, 2000);
+      pollTimer.unref?.();
+      let result;
+      try {
+        result = await runProcess(python, args, { logFile: segmentLog });
+      } finally {
+        clearInterval(pollTimer);
+      }
       const summaryPath = path.join(ROOT, 'runs', segmentRunId, 'summary.json');
       const segmentSummary = readJson(summaryPath, null);
-      const status = result.code === 0 ? 'complete' : 'error';
+      const isPaused = result.code === 75 || fs.existsSync(pauseFile);
+      const status = result.code === 0 ? 'complete' : (isPaused ? 'paused' : 'error');
       updateStage('segments', {
         status, finished_at_utc: now(), exit_code: result.code,
-        progress: result.code === 0 ? 100 : 0,
-        tasks_considered: segmentSummary?.tasks_considered ?? null,
-        tasks_compilation: segmentSummary?.tasks_compilation ?? null,
-        segments: segmentSummary?.segments ?? null,
-        auto_segments: segmentSummary?.auto_segments ?? null,
-        review_segments: segmentSummary?.review_segments ?? null,
+        progress: result.code === 0 ? 100 : (state.stages.segments?.progress ?? 0),
+        tasks_considered: segmentSummary?.tasks_considered ?? state.stages.segments?.tasks_total ?? null,
+        tasks_compilation: segmentSummary?.tasks_compilation ?? state.stages.segments?.tasks_compilation ?? null,
+        segments: segmentSummary?.segments ?? state.stages.segments?.segments ?? null,
+        auto_segments: segmentSummary?.auto_segments ?? state.stages.segments?.auto_segments ?? null,
+        review_segments: segmentSummary?.review_segments ?? state.stages.segments?.review_segments ?? null,
         blocked_segments: segmentSummary?.blocked_segments ?? null,
         feedback_excluded: segmentSummary?.feedback_excluded ?? null,
         summary_ref: relative(summaryPath),
         log_ref: relative(segmentLog),
-        error: result.code === 0 ? undefined : `SEGMENT_MATCH_EXIT_${result.code}`,
+        reason: isPaused ? 'pause_flag' : undefined,
+        error: (result.code === 0 || isPaused) ? undefined : `SEGMENT_MATCH_EXIT_${result.code}`,
       });
       logLine(runLogPath, `segments exit=${result.code} compilation=${segmentSummary?.tasks_compilation ?? '?'} segments=${segmentSummary?.segments ?? '?'}`);
+      if (isPaused) throw fail('PAUSED');
       if (result.code !== 0) throw fail('SEGMENT_MATCH_FAILED', `exit ${result.code}`);
     }
   }

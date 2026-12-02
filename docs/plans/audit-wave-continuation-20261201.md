@@ -42,6 +42,7 @@
 | 高 | segments 仅在全部任务结束才写 `results.json`，中途崩溃丢失已完成任务状态 | 见 `task-monitor-workbench.md` §5.1（任务级检查点 + 进度文件） | 单文件小改，需回归 |
 | 中 | segments 阶段 `run-state.progress` 始终 0 | 见 `task-monitor-workbench.md` §5.2 | 单文件小改 |
 | 高（正确性） | **TW-0262 stage/decision 自相矛盾**：`stage=auto_accept` 但 `decision=needs_review`、`auto.auto_scene_match=false` | 修复 `results.json` 与 `batch-state.json` 的 stage 同步（见 §6）；Wave2 重跑该任务 | 需单测 + 回归 |
+| 中（一致性） | `TW-0203/0323/0478` 在本轮 segments 中未产出新分段（或合并后不足 2 段），但仍保留 11-12 的旧 `compilation/segments` 状态 | 明确"判定为单场景"时清空旧 segments/compilation，或标记待复核；不要静默沿用旧结果 | 3 条任务，需用户决定保留还是清除 |
 | 中（复核） | 11 条有用户 wrong 反馈、当前 auto 结果未验证；其中 2 条 keyless 反馈失效 | 重跑复核，不作为"已证实误判"统计 | 运行计划 |
 | 低 | 每分段 ~4 分钟，VLM 单 worker + LoFTR/人脸重复计算 | 维持 Desktop 档位；吞吐调优等用户离开电脑时再评估（见 §7） | 需实测 |
 
@@ -78,3 +79,16 @@
 | 时间 | 阶段 | 资源观测 | VLM/任务耗时 | 备注 |
 |---|---|---|---|---|
 | 2026-12-01 00:30–01:00 | Wave1 segments | CPU 35.5%，GPU 28–41%，VRAM 7.2/8.2 GB，可用 RAM 4.2 GB | 9B 1v1 218–260s/次；边界 37s/次；35B 595s/次；约 4 min/段 | `segments.log`、`local-vlm-server.log`、`vlm_cache.sqlite` |
+| 2026-12-01 02:07 | Wave1 segments（TW-0195） | 可用 RAM **3.9 GB（低内存）**；GPU 43%，VRAM 6.7 GB；VLM 服务 02:05 重启（新 PID 55088，WS 5.98 GB） | — | 系统低内存导致"等待进程退出"的后台监视被 Claude Code 主动停止（非故障）；日志 Monitor 仍有效，改为手动检查 |
+| 2026-12-01 05:32 | Wave1 完成 | 运行 10h25m（match 2h + segments 8h27m）；VLM 累计 9B 判定 100 次×216s≈6.0h、边界 167 次×36s≈1.7h、35B 4 次×595s≈40min | 81 段/14 任务；14 auto / 67 review / 0 blocked | `run-state.json`、`summary.json`、`vlm_cache.sqlite` |
+
+## 8. Wave1 最终结果（2026-12-01 05:32）
+
+- **运行**：`audit-wave1-match-seg-20261130` exit 0，锁已释放；总耗时 10h25m（match 19:06–21:04，segments 21:04–05:32）。
+- **总体计数**：before `auto 93 / review 174 / blocked_no_frames 7 / blocked_no_candidates 1` → after `auto 92 / review 179 / blocked_no_frames 4 / blocked_no_candidates 0`。
+- **segments**：14 个合集任务、81 段，**14 auto_accept / 67 needs_review / 0 blocked / 0 error**；14 个任务的逐项结果见 `runs/audit-wave1-match-seg-20261130-segments/summary.json`。
+- **自动通过较多的任务**：`TW-0059` 9/28、`TW-0511` 2/8、`TW-0047`/`TW-0101`/`TW-0568` 各 1 段；其余 9 个任务 0 auto。
+- **复核量大**：`TW-0310` 13 段全 review、`TW-0059` 19 段 review、`TW-0511` 6 段 review；主要原因是用户 `partial/unsure/wrong` 反馈、服装/几何 guardrail、UNCERTAIN 判定。
+- **修正后的准确率指标**：`auto_accept + label=wrong` 共 11 条，但 **0 条是"当前 best 与用户标 wrong 的 scene 相同"**；9 条已换候选、2 条 keyless 反馈失效；`TW-0262` 仍是唯一 stage/decision 矛盾。
+- **遗留一致性问题**：`TW-0203/0323/0478` 本轮未产出新分段，但仍保留 11-12 的旧 compilation/segments（已记入 §4 backlog）。
+- **4 条缺帧阻断**（`TW-0495/0496/0497/0516`）状态不变，仍为年龄核验/官方时长不可得型 `hold`。

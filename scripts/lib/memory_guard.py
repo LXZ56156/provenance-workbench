@@ -235,9 +235,14 @@ def apply_process_limits(
     apply_thread_limits(max_threads)
     cuda_fraction_applied: float | None = None
     try:
-        frac = float(os.environ.get("PIKPAK_CUDA_MEM_FRACTION", "0.68"))
+        frac = float(os.environ.get("PIKPAK_CUDA_MEM_FRACTION", "0.55"))
         if 0.2 <= frac < 1.0:
             torch_mod = sys.modules.get("torch")
+            if torch_mod is None:
+                try:
+                    import torch as torch_mod  # noqa: PLC0415
+                except Exception:
+                    torch_mod = None
             if torch_mod is not None and torch_mod.cuda.is_available():
                 torch_mod.cuda.set_per_process_memory_fraction(frac)
                 cuda_fraction_applied = round(frac, 3)
