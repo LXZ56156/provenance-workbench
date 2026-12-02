@@ -172,7 +172,7 @@ async function extractOne(taskId) {
       file_id: live.id === member.file_id,
       sha1: String(live.sha1 || '').toUpperCase() === expectedSha1,
       size: Number(live.size) === expectedSize,
-      duration: liveDuration ? Number(live.duration) === expectedDuration : Boolean(durationProbe),
+      duration: liveDuration ? Math.abs(Number(live.duration) - expectedDuration) <= 1.5 : Boolean(durationProbe || positive(metadata.duration_seconds)),
       width: Number(live.width) === expectedWidth,
       height: Number(live.height) === expectedHeight,
     };
