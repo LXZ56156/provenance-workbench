@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN" data-app="8793">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>PikPak 任务与资源监视工作台</title>
+<link rel="icon" href="/favicon.ico" />
+<link rel="stylesheet" href="/shared/ui-kit.css" />
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<div class="tip" id="chartTip"></div>
+<header class="v7-topbar">
+  <div class="v7-brand">
+    <span class="v7-brand-mark">M</span>
+    <span>任务与资源监视工作台</span>
+  </div>
+  <div class="v7-svc-links">
+    <nav class="v8-switcher" aria-label="四端工作区">
+      <a class="v7-svc-pill svc-link" data-svc-port="8790" data-same-tab="1" href="http://127.0.0.1:8790/"><span class="v7-dot" id="dot8790"></span>工作台</a>
+      <a class="v7-svc-pill svc-link" data-svc-port="8791" data-same-tab="1" href="http://127.0.0.1:8791/"><span class="v7-dot" id="dot8791"></span>片库检索</a>
+      <a class="v7-svc-pill svc-link" data-svc-port="8792" data-same-tab="1" href="http://127.0.0.1:8792/"><span class="v7-dot" id="dot8792"></span>网盘管家</a>
+      <span class="v7-svc-pill active"><span class="v7-dot up" id="dot8793"></span>任务监视</span>
+    </nav>
+    <button type="button" id="launchAllServicesBtn" class="v8-launch-pill all-online" title="探活并拉起未启动服务"><span class="v8-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/></svg></span><span class="v8-launch-label">唤醒</span></button>
+    <button type="button" class="v8-cmdk-trigger" data-v8-cmdk-open title="跨端快速切换与搜索 (Ctrl+K)"><span class="v8-cmdk-label">快搜</span><kbd>Ctrl K</kbd></button>
+    <button type="button" id="themeBtn" class="v7-theme-btn" title="切换明暗主题">◐</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="probe-warn" id="probeWarnBanner" hidden></div>
+
+  <section class="ctrl-bar">
+    <div class="run-meta">
+      <strong id="runIdText">加载中…</strong>
+      <span class="badge" id="runStatusBadge">—</span>
+      <span class="muted" id="runDetailText"></span>
+    </div>
+    <div class="controls">
+      <div class="seg-group" id="profileGroup" title="切换档位将在下一条任务/分段边界热生效，不牺牲准确率">
+        <button class="seg-btn" data-profile="low">极低 Low</button>
+        <button class="seg-btn" data-profile="desktop">桌面 Desktop</button>
+        <button class="seg-btn" data-profile="idle">闲置 Idle</button>
+      </div>
+      <button class="btn" id="tuneToggleBtn">微调参数</button>
+      <button class="btn ok" id="resumeBtn">▶ 开始 / 继续</button>
+      <button class="btn warn" id="pauseBtn">⏸ 安全暂停</button>
+    </div>
+  </section>
+
+  <section class="tune-drawer" id="tuneDrawer">
+    <div class="field"><label>CPU 线程</label><input id="inThreads" type="number" min="1" max="16" /></div>
+    <div class="field"><label>VLM 线程</label><input id="inVlmThreads" type="number" min="1" max="12" /></div>
+    <div class="field"><label>显存上限占比</label><input id="inCudaFrac" type="number" step="0.05" min="0.3" max="0.95" /></div>
+    <div class="field"><label>9B GPU 层数</label><input id="inNgl" type="number" min="0" max="99" /></div>
+    <div class="field"><label>VLM 冷却 (ms)</label><input id="inCooldown" type="number" step="50" min="0" max="3000" /></div>
+    <button class="btn ok" id="saveTuneBtn">保存并热应用</button>
+    <span class="muted" style="font-size:12px">提示：在下一条任务/分段边界自动热生效；若切换 9B 层数，重拉起本地 VLM 时生效。</span>
+  </section>
+
+  <section class="live-banner">
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">当前子阶段与实时进度</span>
+        <span class="card-sub" id="profileDesc">—</span>
+      </div>
+      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <strong style="font-size:15px" id="liveSubstage">—</strong>
+        <span class="badge" id="liveEta">ETA —</span>
+      </div>
+      <div class="prog-bar"><div class="prog-fill" id="overallProg" style="width:0%"></div></div>
+      <div class="stages-row" id="stagesRow"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">全局任务库分布 (results.json)</span>
+        <span class="card-sub" id="resultsTotal">—</span>
+      </div>
+      <div class="dist-bar" id="distBar"></div>
+      <div class="kpi-row" id="resultsKpis"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <span class="card-title">本地工作台服务健康与控制 (8789–8793)</span>
+      <span class="card-sub">点击「查看日志」可直接在下方日志面板追踪对应服务输出</span>
+    </div>
+    <div class="svc-grid" id="svcControlGrid"></div>
+  </section>
+
+  <section class="card" style="padding:8px 14px">
+    <div class="card-head">
+      <span class="card-title">实时硬件遥测曲线（悬停曲线查看详细数值）</span>
+      <div class="seg-group" id="windowGroup">
+        <button class="seg-btn" data-win="60">2 分钟</button>
+        <button class="seg-btn active" data-win="180">6 分钟</button>
+        <button class="seg-btn" data-win="450">15 分钟</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid-4">
+    <div class="card">
+      <div class="card-head"><span class="card-title">CPU 占用</span><span class="card-sub" id="cpuSub">—</span></div>
+      <div class="card-val" id="cpuVal">—%</div>
+      <div class="chart-wrap"><svg class="spark" id="cpuChart" viewBox="0 0 300 88" preserveAspectRatio="none"></svg></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><span class="card-title">独显算力 (dGPU)</span><span class="card-sub" id="dgpuSub">—</span></div>
+      <div class="card-val" id="dgpuVal">—%</div>
+      <div class="chart-wrap"><svg class="spark" id="dgpuChart" viewBox="0 0 300 88" preserveAspectRatio="none"></svg></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><span class="card-title">独显显存 (VRAM)</span><span class="card-sub" id="vramSub">—</span></div>
+      <div class="card-val" id="vramVal">— GB</div>
+      <div class="chart-wrap"><svg class="spark" id="vramChart" viewBox="0 0 300 88" preserveAspectRatio="none"></svg></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><span class="card-title">内存 RAM / 核显 iGPU</span><span class="card-sub" id="igpuSub">—</span></div>
+      <div class="card-val" id="ramVal">— GB</div>
+      <div class="chart-wrap"><svg class="spark" id="ramChart" viewBox="0 0 300 88" preserveAspectRatio="none"></svg></div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">关键运行进程 (node / python / llama-server / ffmpeg)</span>
+          <span class="card-sub" id="procCount">—</span>
+        </div>
+        <div style="overflow:auto;max-height:210px">
+          <table>
+            <thead><tr><th>PID</th><th>进程</th><th>内存 (MB)</th><th>CPU (s)</th><th>优先级</th></tr></thead>
+            <tbody id="procBody"><tr><td colspan="5" class="muted">采样中…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">VLM 推理耗时与缓存统计 (vlm_cache.sqlite)</span>
+          <span class="card-sub">每 15s 刷新</span>
+        </div>
+        <div style="overflow:auto;max-height:190px">
+          <table>
+            <thead><tr><th>类型</th><th>模型</th><th>次数</th><th>均耗 (s)</th></tr></thead>
+            <tbody id="vlmBody"><tr><td colspan="4" class="muted">等待统计…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="seg-group" id="logTabs">
+          <button class="seg-btn active" data-log="match">match.log</button>
+          <button class="seg-btn" data-log="segments">segments.log</button>
+          <button class="seg-btn" data-log="frames">frames.log</button>
+          <button class="seg-btn" data-log="run">run.log</button>
+          <button class="seg-btn" data-log="vlm">llama-server</button>
+          <button class="seg-btn" data-log="svc_8789">8789</button>
+          <button class="seg-btn" data-log="svc_8790">8790</button>
+          <button class="seg-btn" data-log="svc_8791">8791</button>
+          <button class="seg-btn" data-log="svc_8792">8792</button>
+          <button class="seg-btn" data-log="svc_8793">8793</button>
+        </div>
+        <div class="log-controls">
+          <input class="log-filter" id="logFilter" placeholder="过滤关键字 (如 TW-02)" />
+          <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="autoScrollChk" checked />自动滚动</label>
+          <span class="card-sub" id="logMeta">—</span>
+        </div>
+      </div>
+      <div class="log-box" id="logBox">等待日志…</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span class="card-title">全部待完成任务与预计用时</span>
+        <span class="badge" id="pendingTotalEta">预计总用时 —</span>
+      </div>
+      <div class="log-controls">
+        <div class="seg-group" id="pendingTabs">
+          <button class="seg-btn active" data-ptab="batch">当前批次待完成 (<span id="cntBatch">0</span>)</button>
+          <button class="seg-btn" data-ptab="old">旧管线待重跑 (<span id="cntOld">0</span>)</button>
+          <button class="seg-btn" data-ptab="blocked">阻塞无帧 (<span id="cntBlocked">0</span>)</button>
+          <button class="seg-btn" data-ptab="review">全部待人工复核 (<span id="cntReview">0</span>)</button>
+        </div>
+        <input class="log-filter" id="pendingFilter" placeholder="搜索任务ID或名称…" />
+      </div>
+    </div>
+    <div class="card-sub" id="pendingSummaryLine">正在统计待完成任务…</div>
+    <div style="overflow:auto;max-height:340px">
+      <table>
+        <thead><tr><th>任务 ID</th><th>当前状态</th><th>帧数 / 候选</th><th>单条预计</th><th>文件/标题</th></tr></thead>
+        <tbody id="pendingBody"><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script src="/shared/ui-kit.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
