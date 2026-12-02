@@ -615,6 +615,8 @@
       const res = await apiPost('/api/cloud/play', { scene_id: sceneId });
       if (res?.ok) {
         showToast('已发送到 PotPlayer 播放');
+      } else if ((res?.auth_required || /UNAUTHENTICATED|TOKEN_EXPIRED/i.test(String(res?.error || ''))) && window.PikPakUI?.promptPikPakAuth) {
+        window.PikPakUI.promptPikPakAuth({ actionLabel: 'PotPlayer 播放', onAuthed: () => playScene(sceneId, triggerBtn) });
       } else {
         showToast(`播放失败：${res?.error || '未能启动播放'}`);
       }

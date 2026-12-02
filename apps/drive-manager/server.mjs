@@ -32,7 +32,7 @@ import {
   runFullDedupAudit,
 } from '../../scripts/lib/drive-dedup.mjs';
 import { createDownloadsBackend } from '../../scripts/lib/pikpak-downloads.mjs';
-import { readCli } from '../../scripts/lib/pikpak-cli.mjs';
+import { handlePikPakAuthRoutes, isAuthError, readCli } from '../../scripts/lib/pikpak-cli.mjs';
 import { buildArchiveName, createNameParser, parseName } from '../../scripts/lib/name-parse.mjs';
 import { runAutopilot, syncLiveCloudTree } from '../../scripts/cloud-autopilot.mjs';
 import { checkServicesStatus, ensureWorkspaceServices, handleUiPrefsRequest, serveSharedAsset } from '../../scripts/lib/workspace-services.mjs';
@@ -479,6 +479,9 @@ export async function createDriveManagerServer({
         playUrl = raw?.play_url || raw?.file?.play_url || '';
       }
     } catch (err) {
+      if (isAuthError(err)) {
+        return json(res, 200, { ok: false, error: err.code || 'UNAUTHENTICATED', auth_required: true });
+      }
       return json(res, 200, { ok: false, error: err.code || err.message || 'CLI_PLAY_FAILED' });
     }
     if (!playUrl || !/^https?:\/\//i.test(playUrl)) {
@@ -518,6 +521,12 @@ export async function createDriveManagerServer({
       });
       return json(res, 200, { ok: true, ...syncRes });
     } catch (err) {
+      if (isAuthError(err)) {
+        return fail(res, 401, err.code || 'UNAUTHENTICATED', {
+          auth_required: true,
+          hint: 'PikPak CLI 未登录或会话已过期，请在浏览器完成授权后自动重试。',
+        });
+      }
       return fail(res, 500, String(err.message || err));
     }
   }
@@ -1013,6 +1022,10 @@ export async function createDriveManagerServer({
     const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
     const pathname = url.pathname;
     if (handleUiPrefsRequest(root, req, res, pathname)) return;
+    if (await handlePikPakAuthRoutes(req, res, pathname, { localWriteAllowed })) return;
+    if (req.method === 'POST' && (pathname === '/api/sync-folder' || pathname === '/api/organize/execute' || pathname === '/api/dedup/isolate' || pathname === '/api/dedup/isolate-batch' || pathname === '/api/trash/restore' || pathname === '/api/trash/purge')) {
+      foldersCache = null;
+    }
 
     try {
       if (req.method === 'GET' && pathname === '/api/health') {
@@ -1209,7 +1222,6 @@ export async function createDriveManagerServer({
           .run(nextStatus, new Date().toISOString(), groupId);
         return json(res, 200, { ok: true, group_id: groupId, status: nextStatus });
       }
-      if (req.method === 'POST' && (pathname === '/api/sync-folder' || pathname === '/api/organize/execute' || pathname === '/api/dedup/isolate' || pathname === '/api/dedup/isolate-batch' || pathname === '/api/trash/restore' || pathname === '/api/trash/purge')) { foldersCache = null; }
       if (req.method === 'POST' && pathname === '/api/sync-folder') {
         return await handleSyncFolder(req, res);
       }
@@ -1249,7 +1261,7 @@ export async function createDriveManagerServer({
       if (req.method === 'POST' && pathname === '/api/ensure-services') {
         if (!localWriteAllowed(req)) return fail(res, 403, 'local same-origin request required');
         const body = await readJsonBody(req).catch(() => ({}));
-        const targets = Array.isArray(body?.targets) ? body.targets : [8790, 8791];
+        const targets = Array.isArray(body?.targets) ? body.targets : [8790, 8791, 8793];
         const services = await ensureWorkspaceServices({ root, targets });
         return json(res, 200, { ok: true, services });
       }

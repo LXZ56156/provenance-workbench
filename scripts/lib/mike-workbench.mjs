@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openCatalogDb } from './catalog-db.mjs';
 import { loadSceneCloudMap, openDriveState } from './drive-state.mjs';
-import { readCli } from './pikpak-cli.mjs';
+import { handlePikPakAuthRoutes, isAuthError, readCli } from './pikpak-cli.mjs';
 import { clearSceneFeedback, feedbackForTask, recordLabelFeedback } from './search-feedback.mjs';
 import { checkServicesStatus, ensureWorkspaceServices, handleUiPrefsRequest, serveSharedAsset } from './workspace-services.mjs';
 
@@ -681,6 +681,7 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
       return json(response, 200, { ok: true, service: 'workbench' });
     }
     if (handleUiPrefsRequest(root, request, response, url.pathname)) return;
+    if (await handlePikPakAuthRoutes(request, response, url.pathname, { localWriteAllowed: req => localWriteAllowed(req, server) })) return;
     if (request.method === 'GET' && serveSharedAsset(root, url.pathname, response)) return;
     if (request.method === 'GET' && serveWorkbenchAsset(url.pathname, response)) return;
     if (request.method === 'GET' && url.pathname === '/api/results') {
@@ -1281,7 +1282,7 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
         try {
           raw = await cliRead(['get', fileId, '--url-type', 'play', '-F', 'json']);
         } catch (err) {
-          return json(response, 200, { ok: false, error: err?.code || String(err?.message || 'CLI_FAILED') });
+          return json(response, 200, { ok: false, error: err?.code || String(err?.message || 'CLI_FAILED'), ...(isAuthError(err) ? { auth_required: true } : {}) });
         }
         const playUrl = raw?.play_url || raw?.file?.play_url;
         if (typeof playUrl !== 'string' || !/^https?:\/\//i.test(playUrl)) {
@@ -1308,7 +1309,7 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
       }
       try {
         const body = await readBody(request);
-        const rawTargets = Array.isArray(body?.targets) ? body.targets : [8791, 8792];
+        const rawTargets = Array.isArray(body?.targets) ? body.targets : [8791, 8792, 8793];
         const services = await ensureWorkspaceServices({ root, targets: rawTargets });
         return json(response, 200, { ok: true, services });
       } catch (error) {

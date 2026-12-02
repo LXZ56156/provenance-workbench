@@ -110,6 +110,10 @@
     const data = await res.json();
     if (!res.ok || data.ok === false) {
       const err = new Error(data.error || ('HTTP_' + res.status));
+      err.code = data.error || ('HTTP_' + res.status);
+      if (data.auth_required || /UNAUTHENTICATED|UNAUTHORIZED|TOKEN_EXPIRED/i.test(String(err.code))) {
+        err.auth_required = true;
+      }
       if (data.results) err.results = data.results;
       throw err;
     }
@@ -663,7 +667,13 @@
         body: JSON.stringify({ file_id: fileId }),
       });
       toast('已调用 PotPlayer 播放', 'ok');
-    } catch (e) { toast('播放失败：' + e.message, 'bad'); }
+    } catch (e) {
+      if (e?.auth_required && window.PikPakUI?.promptPikPakAuth) {
+        window.PikPakUI.promptPikPakAuth({ actionLabel: 'PotPlayer 播放', onAuthed: () => playFile(fileId) });
+        return;
+      }
+      toast('播放失败：' + e.message, 'bad');
+    }
   }
 
   function extractL3TaskId(g, ev) {
@@ -1239,7 +1249,7 @@
       $('#browseSearch')?.focus();
     }
   });
-  $('#syncFolderBtn').onclick = () => withBtnBusy($('#syncFolderBtn'), '同步中…', async () => {
+  const runSyncFolder = () => withBtnBusy($('#syncFolderBtn'), '同步中…', async () => {
     try {
       toast('正在调用 pikpak CLI 实时同步…', 'info');
       const r = await api('/api/sync-folder', {
@@ -1249,8 +1259,18 @@
       const recMsg = r.reconciledMissing ? `，回收幽灵 ${r.reconciledMissing}` : '';
       toast(`同步完成：${r.upsertedItems} 个对象${recMsg}`, 'ok');
       loadOverview(); loadBrowse();
-    } catch (e) { toast('同步失败：' + e.message, 'bad'); }
+    } catch (e) {
+      if (e?.auth_required && window.PikPakUI?.promptPikPakAuth) {
+        window.PikPakUI.promptPikPakAuth({
+          actionLabel: state.prefix ? `实时同步目录「${state.prefix}」` : '实时同步当前目录',
+          onAuthed: () => runSyncFolder(),
+        });
+        return;
+      }
+      toast('同步失败：' + e.message, 'bad');
+    }
   });
+  $('#syncFolderBtn').onclick = runSyncFolder;
   $('#sendToOrganizeBtn').onclick = async () => {
     const ids = [...state.selectedBrowse];
     document.querySelector('.tab[data-tab="organize"]').click();
