@@ -356,7 +356,7 @@ try {
     });
     logLine(runLogPath, `scan complete=${result.complete} objects=${result.counts?.objects ?? 0} failures=${result.failures?.length ?? 0}`);
     if (!result.complete) throw fail('SCAN_INCOMPLETE');
-  } else if (stages.some(stage => ['ingest', 'frames', 'match'].includes(stage)) && !fs.existsSync(path.join(scanDir, 'checkpoint.json'))) {
+  } else if (stages.includes('ingest') && !fs.existsSync(path.join(scanDir, 'checkpoint.json'))) {
     throw fail('SCAN_MISSING');
   }
 

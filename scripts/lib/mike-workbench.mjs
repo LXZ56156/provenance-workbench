@@ -1453,7 +1453,11 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
       if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(runId) || runId.includes('..')) {
         return json(response, 400, { ok: false, error: 'INVALID_RUN_ID' });
       }
-      const result = startRunner({ runId, stages: ['scan', 'ingest', 'frames', 'match', 'image_search', 'leads', 'segments'], resume: true });
+      const targetTasks = Array.isArray(value.target_tasks) && value.target_tasks.length ? value.target_tasks : null;
+      const resumeStages = targetTasks
+        ? ['frames', 'match', 'image_search', 'leads', 'segments']
+        : ['scan', 'ingest', 'frames', 'match', 'image_search', 'leads', 'segments'];
+      const result = startRunner({ runId, stages: resumeStages, tasks: targetTasks, resume: true });
       if (result.error) {
         return json(response, result.error === 'RUN_LOCK_BUSY' ? 409 : 500,
           { ok: false, error: result.error });

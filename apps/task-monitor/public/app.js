@@ -411,9 +411,14 @@
     btn.disabled = true;
     btn.textContent = '▶ 正在拉起…';
     try {
-      const res = await fetch('/api/resume', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(r => r.json());
-      if (res?.ok) toast(`已恢复批次 ${res.run_id || ''}`, 'ok');
-      else toast('恢复失败：' + (res?.error || '未知错误'), 'bad');
+      const resp = await fetch('/api/resume', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const res = await resp.json().catch(() => ({ ok: false, error: `HTTP ${resp.status}` }));
+      if (resp.ok && res?.ok) {
+        const stg = Array.isArray(res.stages) && res.stages.length ? ` (${res.stages.join(',')})` : '';
+        toast(`已恢复批次 ${res.run_id || ''}${stg}`, 'ok');
+      } else {
+        toast('恢复失败：' + (res?.error || `HTTP ${resp.status}`), 'bad');
+      }
     } catch (err) {
       toast('恢复请求失败：' + (err?.message || err), 'bad');
     } finally {

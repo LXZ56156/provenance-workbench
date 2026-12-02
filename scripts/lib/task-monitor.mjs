@@ -829,25 +829,49 @@ export async function startTaskMonitorServer({
       if (pipe.lock_alive) return json(res, 409, { ok: false, error: 'RUN_LOCK_BUSY', pid: pipe.lock_pid });
       const runId = pipe.run_id;
       if (!runId) return json(res, 400, { ok: false, error: 'NO_RUN' });
-      fs.rmSync(path.join(root, 'runs', runId, 'pause.flag'), { force: true });
+      const runDir = path.join(root, 'runs', runId);
+      fs.mkdirSync(runDir, { recursive: true });
+      fs.rmSync(path.join(runDir, 'pause.flag'), { force: true });
       const rs = pipe.run_state || {};
       const stageEntries = Object.entries(rs.stages || {});
       const pendingStages = stageEntries.filter(([, v]) => v?.status !== 'complete').map(([k]) => k);
-      const stages = pendingStages.length
+      let stages = pendingStages.length
         ? pendingStages
         : (stageEntries.length ? stageEntries.map(([k]) => k) : ['frames', 'match', 'segments']);
+      if (stages.includes('ingest') && !stages.includes('scan') && !fs.existsSync(path.join(runDir, 'scan', 'checkpoint.json'))) {
+        stages = ['scan', ...stages];
+      }
       const args = [path.join(root, 'scripts', 'twitter-workbench-run.mjs'), '--run-id', runId, '--stages', stages.join(','), '--resume'];
       if (Array.isArray(rs.target_tasks) && rs.target_tasks.length) {
         args.push('--tasks', rs.target_tasks.join(','));
       }
-      const logFd = fs.openSync(path.join(root, 'runs', runId, 'run.log'), 'a');
+      const logFd = fs.openSync(path.join(runDir, 'run.log'), 'a');
+      let child;
       try {
-        const child = spawn(process.execPath, args, { cwd: root, detached: true, windowsHide: true, stdio: ['ignore', logFd, logFd] });
-        child.unref();
+        child = spawn(process.execPath, args, { cwd: root, detached: true, windowsHide: true, stdio: ['ignore', logFd, logFd] });
       } finally {
         fs.closeSync(logFd);
       }
-      return json(res, 200, { ok: true, run_id: runId, resumed: true });
+      const earlyExit = await new Promise(resolve => {
+        let settled = false;
+        const done = info => { if (!settled) { settled = true; clearTimeout(timer); resolve(info); } };
+        const timer = setTimeout(() => done(null), 350);
+        child.once('error', err => done({ error: err?.code || String(err?.message || err) }));
+        child.once('exit', (code, signal) => {
+          if (code === 0) done(null);
+          else done({ code, signal });
+        });
+      });
+      if (earlyExit) {
+        const latestState = readJson(path.join(runDir, 'run-state.json'), null);
+        const errCode = earlyExit.error
+          || latestState?.error?.code
+          || latestState?.error?.message
+          || `RUNNER_EXITED_${earlyExit.code ?? earlyExit.signal ?? 'UNKNOWN'}`;
+        return json(res, 500, { ok: false, error: errCode, run_id: runId, stages });
+      }
+      child.unref();
+      return json(res, 200, { ok: true, run_id: runId, resumed: true, stages, pid: child.pid });
     }
     if (req.method === 'GET' && serveMonitorStatic(url.pathname, res)) {
       return;
