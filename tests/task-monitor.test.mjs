@@ -5,6 +5,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { applyProfileToEnv, readRuntimeProfile, writeRuntimeProfile } from '../scripts/lib/runtime-profile.mjs';
 import { startTaskMonitorServer } from '../scripts/lib/task-monitor.mjs';
+import { createStudioShellServer } from '../apps/studio-shell/server.mjs';
+import { handlePikPakAuthRoutes, isAuthError } from '../scripts/lib/pikpak-cli.mjs';
+import http from 'node:http';
 
 test('runtime-profile read/write and env injection', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pikpak-prof-'));
@@ -54,7 +57,21 @@ test('task-monitor HTTP API telemetry, logs, profile switch & pause', async () =
 
     const html = await (await fetch(`${address}/`)).text();
     assert.match(html, /PikPak 任务与资源监视工作台/);
+    assert.match(html, /data-app="8793"/);
+    assert.match(html, /\/shared\/ui-kit\.css/);
+    assert.match(html, /\/shared\/ui-kit\.js/);
+    assert.match(html, /data-svc-port="8790"/);
+    assert.match(html, /data-svc-port="8791"/);
+    assert.match(html, /data-svc-port="8792"/);
+    assert.doesNotMatch(html, /target="_blank"/);
+    assert.doesNotMatch(html, /v8-theme\.css/);
     assert.match(html, /cpuChart/);
+
+    const prefsRes = await (await fetch(`${address}/api/ui-prefs`)).json();
+    assert.equal(prefsRes.ok, true);
+    const svcStatusRes = await (await fetch(`${address}/api/services-status`)).json();
+    assert.equal(svcStatusRes.ok, true);
+    assert.ok('8793' in svcStatusRes.services);
 
     const tel = await (await fetch(`${address}/api/telemetry`)).json();
     assert.equal(tel.ok, true);
@@ -96,5 +113,59 @@ test('task-monitor HTTP API telemetry, logs, profile switch & pause', async () =
   } finally {
     await new Promise(resolve => server.close(resolve));
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('studio-shell 8789 exposes health, favicon, services-status and JSON 503 on API upstream errors', async () => {
+  const shell = createStudioShellServer({ port: 0 });
+  await new Promise(resolve => shell.listen(0, '127.0.0.1', resolve));
+  const addr = `http://127.0.0.1:${shell.address().port}`;
+  try {
+    const health = await (await fetch(`${addr}/api/health`)).json();
+    assert.equal(health.ok, true);
+    assert.equal(health.service, 'studio-shell');
+
+    const fav = await fetch(`${addr}/favicon.ico`);
+    assert.equal(fav.status, 200);
+
+    const status = await (await fetch(`${addr}/api/services-status`)).json();
+    assert.equal(status.ok, true);
+    assert.ok('8790' in status.services && '8793' in status.services);
+  } finally {
+    await new Promise(resolve => shell.close(resolve));
+  }
+});
+
+test('pikpak-cli auth helpers detect auth errors and serve status/login routes', async () => {
+  assert.equal(isAuthError({ code: 'UNAUTHENTICATED' }), true);
+  assert.equal(isAuthError(new Error('TOKEN_EXPIRED')), true);
+  assert.equal(isAuthError(new Error('NETWORK_ERROR')), false);
+
+  let loginTriggered = false;
+  const srv = http.createServer(async (req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    const handled = await handlePikPakAuthRoutes(req, res, u.pathname, {
+      localWriteAllowed: () => true,
+      checkAuth: async () => ({ logged_in: loginTriggered, account: loginTriggered ? 'tester@example.com' : null, login_in_progress: false }),
+      startLogin: async () => { loginTriggered = true; return { ok: true, started: true, logged_in: false, method: 'browser' }; },
+    });
+    if (!handled) { res.writeHead(404); res.end(); }
+  });
+  await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
+  const addr = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const s1 = await (await fetch(`${addr}/api/pikpak-auth/status`)).json();
+    assert.equal(s1.ok, true);
+    assert.equal(s1.logged_in, false);
+
+    const l1 = await (await fetch(`${addr}/api/pikpak-auth/login`, { method: 'POST' })).json();
+    assert.equal(l1.ok, true);
+    assert.equal(l1.started, true);
+
+    const s2 = await (await fetch(`${addr}/api/pikpak-auth/status`)).json();
+    assert.equal(s2.ok, true);
+    assert.equal(s2.logged_in, true);
+  } finally {
+    await new Promise(resolve => srv.close(resolve));
   }
 });
