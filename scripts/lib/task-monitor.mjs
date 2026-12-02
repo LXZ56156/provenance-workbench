@@ -259,7 +259,15 @@ export function parseLiveProgress(root = ROOT, pipeline = null, vlmStats = null)
 
   const logKey = activeStage === 'frames' ? 'frames' : (activeStage === 'segments' ? 'segments' : 'match');
   const tail = readLogTail(root, runId, logKey, 80);
-  const lines = tail.lines || [];
+  const allLines = tail.lines || [];
+  let lastSepIdx = -1;
+  for (let i = allLines.length - 1; i >= 0; i -= 1) {
+    if (/^---\s+\d{4}-\d{2}-\d{2}T/.test(allLines[i])) {
+      lastSepIdx = i;
+      break;
+    }
+  }
+  const lines = lastSepIdx >= 0 ? allLines.slice(lastSepIdx + 1) : allLines;
   let substage = activeStage ? `阶段 ${activeStage}` : (rs.status === 'complete' ? '已完成' : '等待中');
   let done = null;
   let total = null;
@@ -305,6 +313,14 @@ export function parseLiveProgress(root = ROOT, pipeline = null, vlmStats = null)
       total = Number(m[2]);
       currentTask = m[3];
       detail = m[4].trim();
+      break;
+    }
+    if (/Phase A\+B/.test(line)) {
+      substage = 'Phase A+B 视觉召回与精排';
+      if (pipe.batch_state?.counts?.total) {
+        done = Number(pipe.batch_state.counts.done || 0);
+        total = Number(pipe.batch_state.counts.total || 0);
+      }
       break;
     }
   }

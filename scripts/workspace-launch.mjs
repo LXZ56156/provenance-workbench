@@ -29,7 +29,8 @@ import { pingLocalPort } from './lib/workspace-services.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const noOpen = process.argv.includes('--no-open');
-const noBatch = process.argv.includes('--no-batch');
+const withBatch = process.argv.includes('--with-batch');
+const noBatch = process.argv.includes('--no-batch') || !withBatch;
 const detachMode = process.argv.includes('--detach');
 const SHELL_PORT = Number(process.env.STUDIO_SHELL_PORT || 8789);
 const SHELL_URL = `http://127.0.0.1:${SHELL_PORT}/`;
