@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN" data-app="8790">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{PAGE_TITLE}}</title>
+<link rel="stylesheet" href="/shared/ui-kit.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="v7-topbar">
+  <div class="v7-brand">
+    <span class="v7-brand-mark">T</span>
+    <span>{{PAGE_TITLE}}</span>
+  </div>
+  <div id="wbTopbarStatus" class="wb-topbar-status tabular-nums" hidden></div>
+  <div class="v7-svc-links">
+    <nav class="v8-switcher" aria-label="三端工作区">
+      <span class="v7-svc-pill active"><span class="v7-dot up" id="dot8790"></span>工作台</span>
+      <a class="v7-svc-pill svc-link" data-svc-port="8791" data-same-tab="1" href="http://127.0.0.1:8791/"><span class="v7-dot" id="dot8791"></span>片库检索</a>
+      <a class="v7-svc-pill svc-link" data-svc-port="8792" data-same-tab="1" href="http://127.0.0.1:8792/"><span class="v7-dot" id="dot8792"></span>网盘管家</a>
+      <a class="v7-svc-pill svc-link" data-svc-port="8793" data-same-tab="1" href="http://127.0.0.1:8793/"><span class="v7-dot" id="dot8793"></span>任务监视</a>
+    </nav>
+    <button type="button" id="launchAllServicesBtn" class="v8-launch-pill all-online" title="探活并拉起未启动服务"><span class="v8-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/></svg></span><span class="v8-launch-label">唤醒</span></button>
+    <button type="button" class="v8-cmdk-trigger" data-v8-cmdk-open title="跨端快速切换与搜索 (Ctrl+K)"><span class="v8-cmdk-label">快搜</span><kbd>Ctrl K</kbd></button>
+    <button type="button" id="themeBtn" class="v7-theme-btn" title="切换明暗主题">◐</button>
+  </div>
+</header>
+<main>
+<aside class="left-col">
+  <div class="queue-head">
+    <h1>任务队列</h1>
+    <div class="queue-head-right">
+      <span class="queue-head-meta" id="summary">加载中…</span><span id="wbPacePill" class="wb-pace-pill tabular-nums" hidden title="当前会话核验速率"></span>
+      <button type="button" id="batchWallToggleBtn" class="wall-toggle-btn" title="高置信批审墙模式">批审墙</button>
+    </div>
+  </div>
+  <div class="queue-meter"><div class="queue-meter-fill" id="queueMeterFill"></div></div>
+  {{RUN_CARD}}
+  <details id="batchSummary" class="side-collapse" style="display:none"><summary class="side-collapse-head"><span class="side-collapse-title" id="batchTitle">批次</span><span id="batchStatus" class="batch-pill">…</span></summary><div class="side-collapse-body"><div id="batchCounts" class="batch-sub">批次加载中…</div><div id="batchBar"><div id="batchFill"></div></div><div id="batchTiles" class="tiles"></div></div></details>
+  <div class="side-tools">
+    <div class="v7-search-wrap"><input id="search" placeholder="搜索任务 ID / 演员 / 标题 ( / )"><button type="button" id="searchClear" class="search-clear-btn" title="清空搜索" hidden>×</button></div>
+    <div class="quick-stage-pills" id="quickStagePills"><button type="button" class="qs-pill active" data-qs="">全部</button><button type="button" class="qs-pill" data-qs="needs_review">待复核</button><button type="button" class="qs-pill" data-qs="auto_accept">自动建议</button><button type="button" class="qs-pill" data-qs="__compilation">合集</button><button type="button" class="qs-pill" data-qs="__wrong_or_partial">标错/存疑</button></div>
+    <details id="moreFiltersFold" class="side-filter-fold">
+      <summary>更多筛选（状态 / 归属）</summary>
+      <div class="side-filter-fold-body">
+        <div class="filter-row">
+          <select id="stageFilter"><option value="">全部状态</option><option value="auto_accept">自动建议</option><option value="needs_review">待复核</option><option value="__compilation">合集任务</option><option value="__has_notes">有人工备注</option><option value="__wrong_or_partial">标错 / 部分 / 存疑</option><option value="blocked_no_frames">缺帧</option><option value="blocked_no_candidates">无候选</option><option value="abstain">无结论</option><option value="error">错误</option><option value="__feedback_wrong">已否决候选</option><option value="__ignored">已忽略</option><option value="__prov_in_catalog">归属: 本库命中</option><option value="__prov_suspected_local">归属: 疑似漏录</option><option value="__prov_external_commercial">归属: 外厂商业</option><option value="__prov_amateur_misc">归属: 业余/未分类</option></select>
+        </div>
+        <div id="provChips" class="prov-chips"></div>
+      </div>
+    </details>
+    <div class="side-toggles">
+      <label class="check"><input id="onlyUnreviewed" type="checkbox"> 仅未标</label>
+      <label class="check"><input id="autoNext" type="checkbox"> 评完跳下一条</label>
+    </div>
+    <div class="nav"><button id="prevTask" class="secondary" title="上一个任务 (K)">←</button><button id="nextTask" class="secondary" title="下一个任务 (J)">→</button><button id="nextUnreviewed" class="secondary" title="跳到下一个未标任务 (U)">下一个未标</button></div>
+  </div>
+  <ul id="list"></ul>
+  <div class="queue-foot"><p id="progress"></p><button id="helpButton" class="ghost" style="height:24px;padding:0 7px;font-size:11.5px" title="快捷键与操作说明 (?)">快捷键 ?</button></div>
+</aside>
+<div><div id="liveRunBanner" class="live-run-banner" hidden></div><div class="card" id="detail"><p class="muted">选择左侧任务开始复核</p></div></div>
+</main>
+<div id="lightbox" class="lb" hidden><div class="lb-bar"><b id="lbCaption">对比大图</b><span id="lbChips" class="lb-chips"></span><span class="spacer"></span><button id="lbZoomOut">−</button><span id="lbZoomLabel">100%</span><button id="lbZoomIn">+</button><button id="lbFit">适应 0</button><button id="lbClose">关闭 Esc</button></div><div class="lb-body" id="lbBody"></div></div>
+<div id="help" class="modal" hidden><div class="modal-card"><h2 style="margin-bottom:12px">快捷键与比对指南</h2>
+<p><b>对比顺序</b>：场景（背景 / 家具 / 光线） → 人物（发型 / 纹身 / 体型） → 服饰（颜色 / 款式）。</p>
+<p><b>评分</b>：<kbd>1</kbd> 确认正确 · <kbd>2</kbd> / <kbd>W</kbd> 否决 · <kbd>3</kbd> 存疑（合集模式下作用于当前分段；否决的候选保留在列表底部可随时撤销恢复）。</p>
+<p><b>导航与核验</b>：<kbd>J</kbd>/<kbd>K</kbd> 下一条/上一条 · <kbd>U</kbd> 下一个未标 · <kbd>←</kbd>/<kbd>→</kbd> 切目标帧（合集切段） · <kbd>,</kbd>/<kbd>.</kbd> 切候选图 · <kbd>[</kbd>/<kbd>]</kbd> 切候选/分段 · <kbd>Z</kbd> 撤销上一次定性 · <kbd>M</kbd> 循环并排/卷帘/闪烁/洋葱皮/差异 · <kbd>F</kbd> 专注暗房 · <kbd>G</kbd> 候选联络表 · <kbd>L</kbd> 开关双图放大镜 · <kbd>B</kbd> 暗部提亮开关 · <kbd>Space</kbd> 闪烁瞬切 · <kbd>Shift</kbd> 临时联动放大镜 · <kbd>E</kbd> 全屏连续对比 · <kbd>R</kbd> 重跑当前任务 · <kbd>S</kbd> / <kbd>Ctrl+S</kbd> 保存备注 · <kbd>/</kbd> 搜索 · <kbd>Ctrl+K</kbd> 跨端命令面板。</p>
+<p><b>批审墙全键盘流</b>：<kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> 移动卡片焦点 · <kbd>Space</kbd> 勾选/取消 · <kbd>X</kbd> 就地否决当前卡 · <kbd>Enter</kbd> 进入该任务精审 · <kbd>Shift+Enter</kbd> 一键确认已选 · <kbd>Z</kbd> 撤销最近否决。</p>
+{{RUN_HELP}}
+<p><b>大图对比器</b>：<kbd>+</kbd>/<kbd>-</kbd> 缩放 · <kbd>0</kbd> 适应宽度 · 滚轮缩放、拖动平移 · <kbd>Esc</kbd> 关闭并同步主画面。</p>
+<div style="display:flex;justify-content:flex-end;margin-top:16px"><button id="helpClose" class="primary">知道了</button></div></div></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="/shared/ui-kit.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
