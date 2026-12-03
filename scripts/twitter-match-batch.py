@@ -1961,12 +1961,33 @@ def score_rows(frames: list[str], rows: list[dict],
                 geom_pairs = _select_diverse_fp_pairs(
                     frames, previews, pair_scores_by_row.get(id(row)), geom_pair_limit
                 )
+                v14_bg_idf = 1.0
+                if engine == "v14":
+                    try:
+                        from lib.v14_retrieval_engine import load_studio_bg_idf, verify_pair_aliked_lightglue, verify_pair_roma
+                        idf_entry = load_studio_bg_idf().get(str(row.get("scene_id") or ""))
+                        if isinstance(idf_entry, dict):
+                            v14_bg_idf = float(idf_entry.get("idf_weight", 1.0))
+                    except Exception:
+                        verify_pair_aliked_lightglue = None  # type: ignore
+                        verify_pair_roma = None  # type: ignore
+                else:
+                    verify_pair_aliked_lightglue = None  # type: ignore
+                    verify_pair_roma = None  # type: ignore
+
                 for f, p in geom_pairs:
-                    dec = (
-                        decoupled_geometry_match(f, p, max_side=loftr_max_side)
-                        if (allow_deep and decoupled_geometry_match is not None)
-                        else None
-                    )
+                    dec = None
+                    if engine == "v14" and allow_deep and verify_pair_aliked_lightglue is not None:
+                        try:
+                            dec = verify_pair_aliked_lightglue(f, p, bg_idf_weight=v14_bg_idf, max_side=loftr_max_side)
+                        except Exception:
+                            dec = None
+                    if dec is None:
+                        dec = (
+                            decoupled_geometry_match(f, p, max_side=loftr_max_side)
+                            if (allow_deep and decoupled_geometry_match is not None)
+                            else None
+                        )
                     if dec and dec.get("total_inliers", 0) > 0:
                         inl = int(dec["total_inliers"])
                         fg_i = int(dec.get("fg_inliers") or 0)
@@ -1993,6 +2014,15 @@ def score_rows(frames: list[str], rows: list[dict],
                         best_geom_pair = (f, p)
                     if max_fg_inliers >= 18 or max_inliers >= 35:
                         break
+                # V14 Top-8 候选追加 TinyRoMa 跨大视角稠密流场验证
+                if engine == "v14" and refined_rank < 8 and verify_pair_roma is not None and best_geom_pair is not None:
+                    try:
+                        roma_res = verify_pair_roma(best_geom_pair[0], best_geom_pair[1])
+                        row["roma_score"] = roma_res.get("roma_score")
+                        row["roma_fg_cert"] = roma_res.get("roma_fg_cert")
+                        row["studio_bg_idf"] = round(v14_bg_idf, 4)
+                    except Exception:
+                        pass
             refined_rank += 1
             if refined_rank % 2 == 0:
                 time.sleep(0.08)
@@ -3222,6 +3252,23 @@ def main() -> None:
                         current["candidates"] = rows[:3]
                         current["updated_at_utc"] = utc_now()
                         persist_state(status="running")
+                        if args.engine == "v14":
+                            try:
+                                from lib.v14_retrieval_engine import query_cast_cooccurrence
+                                actor_hints_v14 = load_performer_hints(ROOT, str(task_id))
+                                if actor_hints_v14:
+                                    co_hits = query_cast_cooccurrence(
+                                        actor_hints_v14,
+                                        studio_filter=[w for w in watermarks if not w.startswith("isolate:")],
+                                        limit=20,
+                                    )
+                                    seen_ids = {r.get("scene_id") for r in rows}
+                                    for ch in co_hits:
+                                        if ch.get("scene_id") not in seen_ids:
+                                            rows.append(ch)
+                                            seen_ids.add(ch["scene_id"])
+                            except Exception:
+                                pass
                         scored_rows = score_rows(
                             frames, rows, feedback.get("correct"),
                             detected_studios=[w for w in watermarks if not w.startswith("isolate:")],

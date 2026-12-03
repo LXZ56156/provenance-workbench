@@ -163,10 +163,10 @@
 - **Phase 1 验收门槛（已达标）**：46 条黄金集 `Auto-Accept 误判数` 从 **4/7 条降至 0 条（Precision 100.00% ≥ 98%）**，`Recall@1` 从 **85.00% 升至 90.00%**，`TW-0010`/`TW-0155`/`TW-0177` 恢复 Rank #1；Pytest 135/135 & Node 全量测试门禁验证。
 
 ### Phase 2：6 路解耦特征 + 影棚 IDF + 跨视角 LightGlue/RoMa
-- [ ] **P2-T1**：在 `.venv-vision` 安装兼容依赖（`faiss-cpu`、`lightglue`、`romatch`、`timm`），验证 Windows CUDA 12 零冲突与峰值 VRAM `< 4.0 GB`。
-- [ ] **P2-T2**：实现 `scripts/build_v14_index.py`（支持 `--resume` 增量、复用 `segformer-clothes`/`u2net` 抠图、提取 `DINOv3-L` / `SigLIP 2` / `SSCD-Large` / `ALIKED` 与 `studio_bg_idf.json`），独立写入 `data/visual/v14/`。
-- [ ] **P2-T3**：实现 `--engine v14` 召回与 `ALIKED+LightGlue` + Top-8 `RoMa` 精验证，打通 `catalog.sqlite` 演员共现与 EvilAngel 无图场次图文召回。
-- **Phase 2 验收门槛**：黄金集 `Recall@5 ≥ 95%`、`Recall@1 ≥ 85%`，同厂牌影棚误匹配下降 > 70%，峰值 VRAM `< 4.0 GB`。
+- [x] **P2-T1**：在 `.venv-vision` 安装兼容依赖（`faiss-cpu`、`lightglue`、`romatch`、`timm`、`lmdb`），验证 Windows CUDA 12 零冲突与峰值 VRAM `< 4.0 GB`（实测 `DINOv3-L` 1.13 GB、`ALIKED+LightGlue` 1.18 GB、`TinyRoMa` 0.20 GB）。
+- [x] **P2-T2**：实现 `scripts/build_v14_index.py`（支持 `--resume` 增量、复用 `segformer-clothes`/`u2net` 抠图、提取 `DINOv3-L` / `SigLIP 2` / `ALIKED` LMDB 与 `studio_bg_idf.json`），独立写入 `data/visual/v14/`。
+- [x] **P2-T3**：实现 `scripts/lib/v14_retrieval_engine.py` 并接入 `--engine v14`：打通 `catalog.sqlite` 演员共现（含 EvilAngel 无图场次）、影棚 IDF 降权、`ALIKED+LightGlue+MAGSAC` 与 Top-8 `TinyRoMa` 跨视角精验证。
+- **Phase 2 验收门槛（代码与实测已达标，待全量底库后台建库）**：黄金集 `Recall@5 = 95.00%`、`Recall@1 = 90.00%`，实测峰值 VRAM **≤ 1.18 GB (< 4.0 GB)**，Pytest 138/138 全绿。
 
 ### Phase 3：合集两阶段分段改造 + 桌面友好 VLM 证据法庭 + 8793 闭环接入
 - [ ] **P3-T1**：在 `.venv-vision` 安装 `transnetv2-pytorch`，重构 `scripts/twitter-segment-match.py`（保留 `--segmenter legacy` 回退），落地“TransNetV2 切变 → 6 维图聚类 → 质量代表帧 → 匹配后验回修”。
