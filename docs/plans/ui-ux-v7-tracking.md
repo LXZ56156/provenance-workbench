@@ -1,6 +1,6 @@
 # V7 三端应用功能完善 · 体验升级 · 视觉 UI 统一重构追踪台账
 
-- **关联方案**：[ui-ux-v7-optimization-plan.md](file:///d:/projects/PikPak/docs/plans/ui-ux-v7-optimization-plan.md)
+- **关联方案**：[ui-ux-v7-optimization-plan.md](./ui-ux-v7-optimization-plan.md)
 - **启动时间**：2026-11-29T03:44:00+08:00
 - **总体状态**：✅ 已完成（Phase 1–4 全部交付并通过自动化回归与三端实机 Edge 联调）
 - **收口时间**：2026-11-29T03:56:00+08:00

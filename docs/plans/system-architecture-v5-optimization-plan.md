@@ -92,7 +92,7 @@ flowchart TB
 ## 三、子方案一：8790 视觉匹配工作台优化（极致精度 + 三维来源分类）
 
 ### 3.1 `Precision-Max` 无妥协高精度识别流水线
-以“不计单任务耗时、最大化辨识准确率”为准则，对 [twitter-match-batch.py](file:///d:/projects/PikPak/scripts/twitter-match-batch.py)、[extract-frames-from-tasks.mjs](file:///d:/projects/PikPak/scripts/extract-frames-from-tasks.mjs)、[qwen_vl_retrieval.py](file:///d:/projects/PikPak/scripts/lib/qwen_vl_retrieval.py) 与 [local_vlm_server.py](file:///d:/projects/PikPak/scripts/lib/local_vlm_server.py) 实施以下升级（通过 `--precision-max` 或工作台默认模式启用）：
+以“不计单任务耗时、最大化辨识准确率”为准则，对 [twitter-match-batch.py](../../scripts/twitter-match-batch.py)、[extract-frames-from-tasks.mjs](../../scripts/extract-frames-from-tasks.mjs)、[qwen_vl_retrieval.py](../../scripts/lib/qwen_vl_retrieval.py) 与 [local_vlm_server.py](../../scripts/lib/local_vlm_server.py) 实施以下升级（通过 `--precision-max` 或工作台默认模式启用）：
 
 1. **镜头切变 + 密集全视角抽帧（突破 67 项 `insufficient_biometric_or_geom`）**：
    - 将默认采样由“6 点取 Top-3”升级为**基于直方图/场景切变与等距混合的 12–16 帧密集采样**（确保同时覆盖正脸特写、全身服饰、纹身/首饰局部、室内全景），解决只取 3 帧容易全落在背面/特写死角的问题。
@@ -127,14 +127,14 @@ flowchart TB
 
 ## 四、子方案二：8791 Mike 片库检索优化（拉新 → 优选 → 落盘 → 播放闭环）
 
-针对 [apps/catalog-explorer/server.mjs](file:///d:/projects/PikPak/apps/catalog-explorer/server.mjs) 与 [fetch_latest_scenes.py](file:///d:/projects/PikPak/scripts/fetch_latest_scenes.py) 实施 4 项闭环改造：
+针对 [apps/catalog-explorer/server.mjs](../../apps/catalog-explorer/server.mjs) 与 [fetch_latest_scenes.py](../../scripts/fetch_latest_scenes.py) 实施 4 项闭环改造：
 
 1. **全厂牌增量拉新 + 原子热重载**：
    - **扩充 `fetch_latest_scenes.py`**：新增统一适配器架构，除现有 5 个 `mjedge` 站外，补齐 `pervcity`（流式抓取并立即落盘高清图防 CDN 签名过期）、`evilangel`（Algolia 最新 Mike 96 系列增量同步）、`bangbros`（Mike-only 最新页）、`dirtyauditions`、`julesjordan`。
    - **修复 `POST /api/catalog/sync-latest` 完整链路**：拉新完成后自动串行执行：增量黑图审计 → `refresh-catalog-explorer.mjs` 生成新 `explorer.sqlite.tmp` 原子替换 → **`server.mjs` 关闭旧只读句柄并热重载 `db` 与 `eqSummaryByScene`** → 触发 `update_visual_index_incremental.py` 更新向量索引。
-   - **启动秒开非阻塞同步**：[catalog-explorer-launch.mjs](file:///d:/projects/PikPak/scripts/catalog-explorer-launch.mjs) 立即启动服务并打开 `127.0.0.1:8791`，拉新与重建改在后台异步运行，右上角通过状态胶囊实时显示同步进度与“本次新增 X 部新片”。
+   - **启动秒开非阻塞同步**：[catalog-explorer-launch.mjs](../../scripts/catalog-explorer-launch.mjs) 立即启动服务并打开 `127.0.0.1:8791`，拉新与重建改在后台异步运行，右上角通过状态胶囊实时显示同步进度与“本次新增 X 部新片”。
 2. **全源聚合与“最优片源”智能评分器**：
-   - 在 [magnet-search.mjs](file:///d:/projects/PikPak/scripts/lib/magnet-search.mjs) 中正式接入 `knaben`、`apibay`、`torrents-csv` 与现有 `cilidog` / `bitsearch` / `bt4g` 并发检索池，提高冷门场次与新片命中率。
+   - 在 [magnet-search.mjs](../../scripts/lib/magnet-search.mjs) 中正式接入 `knaben`、`apibay`、`torrents-csv` 与现有 `cilidog` / `bitsearch` / `bt4g` 并发检索池，提高冷门场次与新片命中率。
    - 新增综合片源排序器 `rankOptimalSource()`：加权评估 **分辨率 (`2160p > 1080p > 720p`) + 做种健康度 (`seeders`) + 码率体积合理性（剔除过小伪高分或虚大单包）+ 单片直出优先于合集 + 时长一致性（±120s）**，在详情页自动标出唯一 **`★ 推荐最优片源`**，并支持一键“自动选优加入云盘”。
 3. **后台常驻 Task Poller + 自动重命名与归档入库**：
    - 将原依赖前端打开期间才轮询的逻辑升级为 `server.mjs` 进程内**常驻后台 Poller**（开机/重启自动恢复 `drive-state.sqlite` 中未完成的 `cloud_tasks`）。
@@ -169,7 +169,7 @@ flowchart TB
 - **回收站 (`_trash/`) 结算台**：按空间占用降序展示隔离区内容，支持一键还原至原路径，或明确勾选取“二次确认永久清空 (`pikpak rm`)”。
 
 ### 5.3 工具 B：自动管理守护工具 — **`scripts/cloud-autopilot.mjs`**
-统一编排并升级现有的 [pikpak-scan.mjs](file:///d:/projects/PikPak/scripts/pikpak-scan.mjs)、[cloud-organize.mjs](file:///d:/projects/PikPak/scripts/cloud-organize.mjs)、[cloud-cleanup.mjs](file:///d:/projects/PikPak/scripts/cloud-cleanup.mjs)、[cloud-upgrade.mjs](file:///d:/projects/PikPak/scripts/cloud-upgrade.mjs)：
+统一编排并升级现有的 [pikpak-scan.mjs](../../scripts/pikpak-scan.mjs)、[cloud-organize.mjs](../../scripts/cloud-organize.mjs)、[cloud-cleanup.mjs](../../scripts/cloud-cleanup.mjs)、[cloud-upgrade.mjs](../../scripts/cloud-upgrade.mjs)：
 - **增量扫描模式（`--delta`）**：只高频扫描变动区（根目录、`片库补全`、`My Pack`、`Pack From Shared`、`My Twitter`）与新变更的 `Actress` 子目录，日常巡检控制在数十秒级；支持 `--full` 全盘校验。
 - **安全分级自治策略**：
   - **全自动安全动作**：同步写入 `drive-state.sqlite`、清理完全空目录、执行 8790 已经审批通过的 `archive-approval.json` 归档、完成 8791 下载就绪影片的规范重命名与归档、隔离 100% 确定且非白名单的 L1 同目录冗余。
@@ -185,7 +185,7 @@ flowchart TB
 ### Phase 1：统一云盘数据底座与 8791 闭环修复（✅ 2026-11-28 完成）
 - [x] **P1.1 建立 `data/drive-state.sqlite` 与迁移脚本**：基于现有 `drive-index-live.csv`、`cloud-links.sqlite` 初始化统一数据底座，封装共享读写库 `scripts/lib/drive-state.mjs`（支持 Write-Through 单行更新与 `cloud_ops_log` 审计）。
 - [x] **P1.2 补齐 8791 全厂牌增量拉新**：扩展 `scripts/fetch_latest_scenes.py` 支持 `pervcity`、`evilangel`、`bangbros`、`dirtyauditions`、`julesjordan` 增量抓取与剧照立即落盘。
-- [x] **P1.3 修复 `server.mjs` 热更新与启动异步化**：`POST /api/catalog/sync-latest` 打通“拉新 → 增量黑图审计 → 重建 `explorer.sqlite` → 热重载 `db` 连接与等价映射”；[catalog-explorer-launch.mjs](file:///d:/projects/PikPak/scripts/catalog-explorer-launch.mjs) 改为秒开服务 + 后台异步拉新。
+- [x] **P1.3 修复 `server.mjs` 热更新与启动异步化**：`POST /api/catalog/sync-latest` 打通“拉新 → 增量黑图审计 → 重建 `explorer.sqlite` → 热重载 `db` 连接与等价映射”；[catalog-explorer-launch.mjs](../../scripts/catalog-explorer-launch.mjs) 改为秒开服务 + 后台异步拉新。
 - [x] **P1.4 8791 磁力优选 + 常驻 Poller + 自动归档闭环**：在 `magnet-search.mjs` 接入 `knaben / apibay / torrents-csv` 并实现 `rankOptimalSource()`；`server.mjs` 增加常驻后台 Poller、支持下载完成自动规范归档入 `Actress/` 并写穿 `drive-state.sqlite`；卡片增加直达播放与追新订阅入口。
 - **Phase 1 验收标准**：8791 点“同步最新”后无需重启即可搜到全部厂牌最新片并带高清剧照；关闭浏览器后云添加任务仍自动完成重命名/归档并写穿 `drive-state.sqlite`；`node --test` 全套通过。
 

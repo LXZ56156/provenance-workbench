@@ -1,6 +1,6 @@
 # V6 三端应用 UI / 体验 / 功能优化执行追踪文档
 
-- **关联方案**：[ui-ux-v6-optimization-plan.md](file:///d:/projects/PikPak/docs/plans/ui-ux-v6-optimization-plan.md)
+- **关联方案**：[ui-ux-v6-optimization-plan.md](./ui-ux-v6-optimization-plan.md)
 - **启动时间**：2026-11-29T00:41:00+08:00
 - **总体状态**：✅ 已完成（Phase 1–4 全部交付并通过自动化与实机三端联调）
 - **收口时间**：2026-11-29T02:45:00+08:00

@@ -69,4 +69,4 @@
 
 - [x] **U4.2 自动化单测 + 实时三端联调与文档收口**
   - 补充 Node 回归用例覆盖 `8790`/`8791`/`8792` 所有新增 API 与 UI DOM；
-  - 运行全部 Node + Python 测试、实时三端 HTTP + 浏览器无报错验收并更新 [ui-ux-v6-tracking.md](file:///d:/projects/PikPak/docs/plans/ui-ux-v6-tracking.md)。
+  - 运行全部 Node + Python 测试、实时三端 HTTP + 浏览器无报错验收并更新 [ui-ux-v6-tracking.md](./ui-ux-v6-tracking.md)。

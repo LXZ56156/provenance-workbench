@@ -25,13 +25,13 @@
    - **Wave 2 Batch B（`audit-wave2-b2-20261201`，30 条）**：已于 `2026-12-02 03:01` 完成。
 2. **本轮新增开发与关键修复（已全量接入生产入口并测试通过）**：
    - **任务监视工作台（`127.0.0.1:8793`）**：
-     - [scripts/lib/task-monitor.mjs](file:///d:/projects/PikPak/scripts/lib/task-monitor.mjs)、[scripts/task-monitor-server.mjs](file:///d:/projects/PikPak/scripts/task-monitor-server.mjs)、[双击启动任务监视器.cmd](file:///d:/projects/PikPak/%E5%8F%8C%E5%87%BB%E5%90%AF%E5%8A%A8%E4%BB%BB%E5%8A%A1%E7%9B%91%E8%A7%86%E5%99%A8.cmd)
-     - [scripts/lib/runtime-profile.mjs](file:///d:/projects/PikPak/scripts/lib/runtime-profile.mjs)、[scripts/lib/runtime_profile.py](file:///d:/projects/PikPak/scripts/lib/runtime_profile.py)：`Low / Desktop / Idle` 三档热切换、参数微调抽屉、VLM 缓存耗时统计、全部待完成任务与 ETA 预估、明暗主题及 `8790` 工作台顶栏快捷入口（[scripts/lib/workspace-services.mjs](file:///d:/projects/PikPak/scripts/lib/workspace-services.mjs)、[scripts/lib/mike-workbench.mjs](file:///d:/projects/PikPak/scripts/lib/mike-workbench.mjs)）。
+     - [scripts/lib/task-monitor.mjs](../../scripts/lib/task-monitor.mjs)、[scripts/task-monitor-server.mjs](../../scripts/task-monitor-server.mjs)、[双击启动任务监视器.cmd](../../双击启动任务监视器.cmd)
+     - [scripts/lib/runtime-profile.mjs](../../scripts/lib/runtime-profile.mjs)、[scripts/lib/runtime_profile.py](../../scripts/lib/runtime_profile.py)：`Low / Desktop / Idle` 三档热切换、参数微调抽屉、VLM 缓存耗时统计、全部待完成任务与 ETA 预估、明暗主题及 `8790` 工作台顶栏快捷入口（[scripts/lib/workspace-services.mjs](../../scripts/lib/workspace-services.mjs)、[scripts/lib/mike-workbench.mjs](../../scripts/lib/mike-workbench.mjs)）。
    - **`segments` 任务级检查点与实时进度**：
-     - [scripts/twitter-segment-match.py](file:///d:/projects/PikPak/scripts/twitter-segment-match.py) 每完成 1 个任务即原子落盘 `results.json` 与 `segments-progress.json`，并由 [scripts/twitter-workbench-run.mjs](file:///d:/projects/PikPak/scripts/twitter-workbench-run.mjs) 轮询同步进度与处理退出码 `75` 优雅暂停。
+     - [scripts/twitter-segment-match.py](../../scripts/twitter-segment-match.py) 每完成 1 个任务即原子落盘 `results.json` 与 `segments-progress.json`，并由 [scripts/twitter-workbench-run.mjs](../../scripts/twitter-workbench-run.mjs) 轮询同步进度与处理退出码 `75` 优雅暂停。
    - **稳定性与暂停根治修复**：
-     - [scripts/lib/local_vlm_server.py](file:///d:/projects/PikPak/scripts/lib/local_vlm_server.py)：修复 `--prio -2` 导致 `llama-server` 启动失败的问题，合法范围钳位为 `[-1, 3]`（默认 `-1`）。
-     - [scripts/twitter-match-batch.py](file:///d:/projects/PikPak/scripts/twitter-match-batch.py)：修复 Phase C `with ThreadPoolExecutor` 一次性入队导致 `pause.flag` 需等待全部剩余任务才退出的问题（单 worker 顺序执行每条落盘检查，多 worker 触发暂停时 `shutdown(wait=False, cancel_futures=True)`，并透传隔离模式退出码 `75`）。
+     - [scripts/lib/local_vlm_server.py](../../scripts/lib/local_vlm_server.py)：修复 `--prio -2` 导致 `llama-server` 启动失败的问题，合法范围钳位为 `[-1, 3]`（默认 `-1`）。
+     - [scripts/twitter-match-batch.py](../../scripts/twitter-match-batch.py)：修复 Phase C `with ThreadPoolExecutor` 一次性入队导致 `pause.flag` 需等待全部剩余任务才退出的问题（单 worker 顺序执行每条落盘检查，多 worker 触发暂停时 `shutdown(wait=False, cancel_futures=True)`，并透传隔离模式退出码 `75`）。
 
 ---
 

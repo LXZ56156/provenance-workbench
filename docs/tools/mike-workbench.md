@@ -9,14 +9,25 @@
 ```powershell
 # 仅启动 8790 工作台
 双击根目录 双击启动视觉匹配工作台.cmd
-# 等价命令：node scripts/twitter-match-launch.mjs --port 8790
+# 等价命令：node scripts/twitter-match-launch.mjs --port 8790 --no-batch
 
-# 一键启动全部三端应用（8790 + 8791 + 8792）
-双击根目录 一键启动全部功能.cmd
-# 等价命令：node scripts/workspace-launch.mjs
+# 一键启动全部五端应用（8789 统一保活壳层 + 8790 / 8791 / 8792 / 8793）
+双击根目录 双击启动统一工作台.cmd
+# 等价命令：双击 一键启动全部功能.cmd 或 node scripts/workspace-launch.mjs
 ```
 
-> 顶栏已内置 **`片库检索 8791 ● · 网盘管家 8792 ● · 🚀 一键拉起全套`**；即使仅单独启动了 `8790`，点击卡片中的 `🔍 去片库看大图` 或顶栏 8791/8792 链接也会通过 `/api/ensure-services` 自动后台拉起对应服务再打开页面。
+> 顶栏已内置 **`工作台 8790 · 片库检索 8791 · 网盘管家 8792 · 任务监视 8793`** 跨端切换与一键唤醒；通过 `8789` 壳层访问时四端保活无刷新切换。
+
+## 网盘推特目录新增视频入库
+
+网盘 `My Twitter` 文件夹放入新视频后，可通过以下两种方式只读扫描并增量入库（0 云盘写入）：
+
+- **工作台一键入库**：在 8790 左侧栏展开「全自动链路」，点击 **「一键运行 / 刷新」**，依次执行 `scan → ingest → frames → match → ...`，自动为新增视频分配 `TW-xxxx` 编号、抽帧并匹配。
+- **命令行快速增量入库（不重跑旧任务）**：
+  ```powershell
+  node scripts/twitter-workbench-run.mjs --stages scan,ingest,frames
+  node scripts/twitter-workbench-run.mjs --stages match,segments --tasks TW-0609,TW-0610
+  ```
 
 ## 30 秒上手
 

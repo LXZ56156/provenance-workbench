@@ -1,6 +1,6 @@
 # 合集切分核心算法修复与全流程链路打通方案
 
-> 追踪文档：[compilation-and-pipeline-fix-plan.md](file:///D:/projects/PikPak/docs/plans/compilation-and-pipeline-fix-plan.md)
+> 追踪文档：[compilation-and-pipeline-fix-plan.md](./compilation-and-pipeline-fix-plan.md)
 
 ## 一、背景与问题回顾
 
@@ -63,7 +63,7 @@
    * 生产流水线坚持严谨审慎，在正解剧照缺失时严密拦截错误候选，保持 `hold / pending_review`，杜绝为了交差而假阳性 auto_accept。
 
 ### 3.4 新功能主流程闭环接入铁律执行
-根据用户明确指示，在顶层文档 [`AGENTS.md`](file:///d:/projects/PikPak/AGENTS.md#L19-L21) 中正式加入：
+根据用户明确指示，在顶层文档 [`AGENTS.md`](../../AGENTS.md#L19-L21) 中正式加入：
 > **新功能主流程闭环接入铁律（2026-11-08 用户要求）**：所有新开发或优化的算法模块、修复逻辑与流程功能，在代码实现完成后必须立即无缝接入到生产主流水线与真实使用场景中（包括但不限于一键运行 `一键继续.cmd`、`双击启动视觉匹配工作台.cmd`、`scripts/twitter-workbench-run.mjs` 以及重新运行命令）。严禁将新功能停留在孤立测试脚本、离线修补脚本或未接入的独立模块中；任何优化必须在生产入口命令下完成端到端回归验收，确保用户在工作台与日常重跑时直接生效。
 
 ### 3.5 端到端回归验收
@@ -90,26 +90,26 @@ node scripts/twitter-workbench-run.mjs --stages match,segments --tasks TW-0270 -
 
 | 排查维度 | 技术根因剖析 | 影响范围 |
 | :--- | :--- | :--- |
-| **抽帧机制未落实生产** | 虽然底层开发了基于 `InsightFace` 人脸得分奖励与生殖器特写惩罚的智能抽帧算法，但在 [`scripts/extract-frames-from-tasks.mjs`](file:///d:/projects/PikPak/scripts/extract-frames-from-tasks.mjs) 中 `qualityMode` 默认仍为 `false`，且工作台 `/api/rerun-task`、`/api/run` 与命令行入口均未传递 `--quality` 参数。导致所有运行入口均悄悄回退至**固定等比例 3 帧（15%, 50%, 85%）**，极易抽中无脸死角或露骨特写，导致特征丢失。 | 全局所有任务、工作台单任务重跑及批处理运行。 |
-| **外厂假水印过度阻断** | 推特搬运账号乱加了 `julesjordan.com` 水印。在 [`scripts/twitter-match-batch.py`](file:///d:/projects/PikPak/scripts/twitter-match-batch.py#L1506) 中，只要命中外厂水印字典（`has_isolate` 为 true），旧代码**直接在匹配逻辑最前置执行 `candidates = []` 并提前 return 阻断**！这导致后续的 SigLIP 纯视觉特征向量召回、片库索引检索与 RANSAC 图像评分完全被剥夺，无论怎么重跑都会被强制显示“无候选并挂起”。 | 所有被推特账号恶意压上外部水印（如 JulesJordan、Brazzers 等）的自有生态视频。 |
-| **搜图任务 ENOENT 崩溃** | 在 [`scripts/lib/image-search-jobs.mjs`](file:///d:/projects/PikPak/scripts/lib/image-search-jobs.mjs#L49) 的 `get(id)` 中直接 `fs.readFileSync` 读取任务文件；当单任务重跑抽取新帧并调用 `resetJob(jobId)` 时，因新帧尚未生成 job 记录而直接抛出未捕获的 `ENOENT` 异常，导致新特征帧在搜图中被强行丢弃。 | 工作台单任务重跑与搜图管线。 |
+| **抽帧机制未落实生产** | 虽然底层开发了基于 `InsightFace` 人脸得分奖励与生殖器特写惩罚的智能抽帧算法，但在 [`scripts/extract-frames-from-tasks.mjs`](../../scripts/extract-frames-from-tasks.mjs) 中 `qualityMode` 默认仍为 `false`，且工作台 `/api/rerun-task`、`/api/run` 与命令行入口均未传递 `--quality` 参数。导致所有运行入口均悄悄回退至**固定等比例 3 帧（15%, 50%, 85%）**，极易抽中无脸死角或露骨特写，导致特征丢失。 | 全局所有任务、工作台单任务重跑及批处理运行。 |
+| **外厂假水印过度阻断** | 推特搬运账号乱加了 `julesjordan.com` 水印。在 [`scripts/twitter-match-batch.py`](../../scripts/twitter-match-batch.py#L1506) 中，只要命中外厂水印字典（`has_isolate` 为 true），旧代码**直接在匹配逻辑最前置执行 `candidates = []` 并提前 return 阻断**！这导致后续的 SigLIP 纯视觉特征向量召回、片库索引检索与 RANSAC 图像评分完全被剥夺，无论怎么重跑都会被强制显示“无候选并挂起”。 | 所有被推特账号恶意压上外部水印（如 JulesJordan、Brazzers 等）的自有生态视频。 |
+| **搜图任务 ENOENT 崩溃** | 在 [`scripts/lib/image-search-jobs.mjs`](../../scripts/lib/image-search-jobs.mjs#L49) 的 `get(id)` 中直接 `fs.readFileSync` 读取任务文件；当单任务重跑抽取新帧并调用 `resetJob(jobId)` 时，因新帧尚未生成 job 记录而直接抛出未捕获的 `ENOENT` 异常，导致新特征帧在搜图中被强行丢弃。 | 工作台单任务重跑与搜图管线。 |
 | **本地资源库覆盖现状** | 本地数据库 `data/catalog.sqlite` 共收录 TrueAnal / AllAnal 场景 616 部。经 SigLIP 纯视觉向量比对，该视频的背景环境帧与本地剧照相似度高达 **0.8934**，布景千真万确出自该系列摄影棚；但在人物面部特征比对中，与 616 部场景中的已知女优相似度最高仅为 0.2367（低于 0.55 的同人阈值）。说明该视频属于**本地片库尚未抓取录入的 TrueAnal/AllAnal 场景或超新片**。 | 单项任务外部元数据补全。 |
 
 ### 4.3 系统性修复与生产主流程闭环落地
 
 根据《新功能主流程闭环接入铁律（2026-11-08 用户要求）》，对所有生产主入口完成无缝落地与加固：
 
-1. **智能质量抽帧全域默认生效**（[`scripts/extract-frames-from-tasks.mjs`](file:///d:/projects/PikPak/scripts/extract-frames-from-tasks.mjs#L36,L125)）：
+1. **智能质量抽帧全域默认生效**（[`scripts/extract-frames-from-tasks.mjs`](../../scripts/extract-frames-from-tasks.mjs#L36,L125)）：
    - `qualityMode` 改为默认启用（`!process.argv.includes('--no-quality')`），彻底废除机械等比例 3 帧逻辑；
    - 默认采用 6 点多候选采样（`[0.08, 0.22, 0.38, 0.54, 0.70, 0.86]`），结合 InsightFace 人脸检测奖励与露骨特写惩罚，优选并保留 Top 3 最佳画面帧；
    - 支持 `--deep` 模式下提取至多 20 帧并优选保留 12 帧。
 2. **工作台与主流水线参数全链路透传**：
-   - [`scripts/twitter-workbench-run.mjs`](file:///d:/projects/PikPak/scripts/twitter-workbench-run.mjs#L179,L208,L395)：默认启用 `quality: true`（`!flag('no-quality')`），并完整透传 `--quality`、`--deep`、`--frames`、`--keep` 至底层抽帧模块；同时新增 `findLatestScanRef()` 自动探测检查点机制，解决无 scan 参数时直接报错断点的问题；
-   - [`scripts/lib/mike-workbench.mjs`](file:///d:/projects/PikPak/scripts/lib/mike-workbench.mjs#L2010,L2469)：工作台单任务重跑接口（`/api/rerun-task`）显式注入 `quality: true`；全量运行接口（`/api/run`）默认注入 `quality: true`。
-3. **解除外厂假水印过度阻断，开放纯视觉特征召回**（[`scripts/twitter-match-batch.py`](file:///d:/projects/PikPak/scripts/twitter-match-batch.py#L1506,L1638)）：
+   - [`scripts/twitter-workbench-run.mjs`](../../scripts/twitter-workbench-run.mjs#L179,L208,L395)：默认启用 `quality: true`（`!flag('no-quality')`），并完整透传 `--quality`、`--deep`、`--frames`、`--keep` 至底层抽帧模块；同时新增 `findLatestScanRef()` 自动探测检查点机制，解决无 scan 参数时直接报错断点的问题；
+   - [`scripts/lib/mike-workbench.mjs`](../../scripts/lib/mike-workbench.mjs#L2010,L2469)：工作台单任务重跑接口（`/api/rerun-task`）显式注入 `quality: true`；全量运行接口（`/api/run`）默认注入 `quality: true`。
+3. **解除外厂假水印过度阻断，开放纯视觉特征召回**（[`scripts/twitter-match-batch.py`](../../scripts/twitter-match-batch.py#L1506,L1638)）：
    - 移除前置机械清空候选的代码，外厂水印视频正常执行 SigLIP 纯视觉特征向量召回（`rows_from_visual_index`）、剧照特征比对与 RANSAC 内点评分；
    - 仅当片库中经过严格特征匹配后确实完全无候选时，才打上 `isolated_studio_watermark` 阻断；若视觉匹配命中候选，则正常输出候选与 `watermarks`，在界面呈现双轨信息。
-4. **搜图调度与重置异常加固**（[`scripts/lib/image-search-jobs.mjs`](file:///d:/projects/PikPak/scripts/lib/image-search-jobs.mjs#L49) & [`scripts/twitter-image-search-pilot.mjs`](file:///d:/projects/PikPak/scripts/twitter-image-search-pilot.mjs#L440)）：
+4. **搜图调度与重置异常加固**（[`scripts/lib/image-search-jobs.mjs`](../../scripts/lib/image-search-jobs.mjs#L49) & [`scripts/twitter-image-search-pilot.mjs`](../../scripts/twitter-image-search-pilot.mjs#L440)）：
    - 在 `image-search-jobs.mjs` 的 `get(id)` 中增加 `ENOENT` 捕获并返回 `null`，在调用方增加 try-catch 容错，彻底消除新帧重跑崩溃。
 
 ### 4.4 生产端到端回归验收实录
@@ -135,18 +135,18 @@ node scripts/twitter-workbench-run.mjs --stages frames,match --tasks TW-0270 --f
 
 ### 5.2 全量补全实施
 1. **片库元数据入库**：
-   - 编写并执行全量入库流程（[`scripts/ingest_julesjordan_mike.py`](file:///d:/projects/PikPak/scripts/ingest_julesjordan_mike.py)）；
+   - 编写并执行全量入库流程（[`scripts/ingest_julesjordan_mike.py`](../../scripts/ingest_julesjordan_mike.py)）；
    - 将 Jules Jordan 旗下 Mike 参演的全部 8 个 4K 场景（《Anal Maniac #1》4 个场景与《Anal Maniac #2》4 个场景，包含 Tara Ashley、Anny Aurora、Hime Marie、Rina Ellis 等）写入 `data/catalog.sqlite` 的 `scenes` 表，并同步更新 FTS5 虚拟全文检索表 `scene_search`。
 2. **官方高清剧照落盘**：
    - 全量下载 48 张 100% 官方原始预览剧照至 `data/previews/julesjordan/`，并录入 `previews` 表（`status='ok'`）。
 3. **SigLIP 纯视觉特征向量索引扩建**：
    - 使用 RTX 4060 GPU 提取这 48 张高清剧照的 768 维 SigLIP 视觉特征向量；
-   - 增量并入 [`data/visual/mike_previews_index.bin`](file:///d:/projects/PikPak/data/visual/mike_previews_index.bin) 与 [`data/visual/mike_previews_index.json`](file:///d:/projects/PikPak/data/visual/mike_previews_index.json)；
+   - 增量并入 [`data/visual/mike_previews_index.bin`](../../data/visual/mike_previews_index.bin) 与 [`data/visual/mike_previews_index.json`](../../data/visual/mike_previews_index.json)；
    - 全局特征向量库条目数由 15,465 项扩充至 **15,513 项**（45.45 MB）。
 4. **系统配置与打分链路无缝打通**：
-   - [`config/studios.json`](file:///d:/projects/PikPak/config/studios.json)：将 `julesjordan` 提升至启用的活跃厂牌列表（`enabled: true, priority: 8`），从 `legacy_studios` 移除；
-   - [`scripts/lib/mike_catalog_filter.py`](file:///d:/projects/PikPak/scripts/lib/mike_catalog_filter.py)：将 `julesjordan` 纳入专属主厂牌列表（`MIKE_DEDICATED_STUDIOS`），赋予最高权重乘数；
-   - [`scripts/twitter-match-batch.py`](file:///d:/projects/PikPak/scripts/twitter-match-batch.py)：
+   - [`config/studios.json`](../../config/studios.json)：将 `julesjordan` 提升至启用的活跃厂牌列表（`enabled: true, priority: 8`），从 `legacy_studios` 移除；
+   - [`scripts/lib/mike_catalog_filter.py`](../../scripts/lib/mike_catalog_filter.py)：将 `julesjordan` 纳入专属主厂牌列表（`MIKE_DEDICATED_STUDIOS`），赋予最高权重乘数；
+   - [`scripts/twitter-match-batch.py`](../../scripts/twitter-match-batch.py)：
      - `KNOWN_STUDIOS` 纳入 `julesjordan`；
      - 纯视觉索引召回解除前 3 帧限制，放开至全量可用关键帧检索（`top_k=30`）；
      - 打分环节接入检测到的水印厂牌参数，对不匹配厂牌实施 70% 降权，确保原厂正解稳居第一。
@@ -167,7 +167,7 @@ node scripts/twitter-workbench-run.mjs --stages match --tasks TW-0270 --force --
    - **单帧虚高挤占候选池（Recall Score Monopolization）**：在 `rows_from_visual_index` 召回阶段，某一张高对比度局部特写帧（11.2s）在部分外厂候选上产生了 0.88+ 的视觉余弦分数，导致全局简单截断 `[:max_candidates]` 时，全部配额被该单帧的候选垄断，真正包含人脸的正面帧所召回的正解被排挤在外；
    - **缺乏人脸身份硬约束（Face Identity Blind Spot）**：打分排序模块 `score_rows` 仅依赖 DINO 与单应性内点。由于同系列、同导演作品的布景、灯光、机位极度相似，Anny Aurora 场次仅凭局部机位特征将 DINO 顶到 0.7302，而实测其人脸余弦仅为 0.1361（明显非同一人）；而真实正解 Tara Ashley 人脸相似度高达 **0.629**，却因未接入人脸验证与否决机制而屈居其后。
 
-2. **核心算法加固与生产主流水线接入**（[`scripts/twitter-match-batch.py`](file:///d:/projects/PikPak/scripts/twitter-match-batch.py)）：
+2. **核心算法加固与生产主流水线接入**（[`scripts/twitter-match-batch.py`](../../scripts/twitter-match-batch.py)）：
    - **多帧独立配额保底召回（Per-Frame Fair Allocation）**：在 `rows_from_visual_index` 中彻底废除全局粗暴截断，改为每张探查帧独立分配 Top 12 保底配额，并优先将与 OCR 水印厂牌一致的候选保纳入池，彻底根除单帧局部视觉假高分对候选池的垄断；
    - **多模态人脸核验与跨演员一票否决（Face Verification & Cross-Performer Veto）**：在 `score_rows` 核心打分中全面接入 InsightFace 特征比对与内存级缓存：
      - **强面部一致性确认（Face Boost）**：若人脸余弦 `face_sim >= 0.40`，赋予 `(1.0 + face_sim * 2.0)` 显著加权；若 `face_sim >= 0.50` 且 `dino >= 0.55`，直接判定为 `high` 置信度；
@@ -175,7 +175,7 @@ node scripts/twitter-workbench-run.mjs --stages match --tasks TW-0270 --force --
    - **置信度复核链路对齐（`confidence_tier` 升级）**：同步在 `confidence_tier` 中接入 `face_similarity`，确保高人脸吻合度的正解不会被后置的 `reclassify_confidence` 误杀降级。
 
 3. **最终生产端到端验收结果**：
-   - 生产匹配结果 [`runs/twitter-match-current/results.json`](file:///d:/projects/PikPak/runs/twitter-match-current/results.json) 再次刷新：
+   - 生产匹配结果 [`runs/twitter-match-current/results.json`](../../runs/twitter-match-current/results.json) 再次刷新：
      - **第 1 名**：**`julesjordan:tara-ashley-anal-facial-swallow-mike-adriano-gape`**（得分 **35.6045**，压倒性登顶，是第二名的 8.5 倍）；
      - **人脸余弦**：**`0.629`**（确凿真身正解）；
      - **业务状态**：**`auto_accept`**（置信度 `high`）；

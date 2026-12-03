@@ -17,8 +17,9 @@
 | **视觉精确匹配命令行字典** | [视觉精确匹配运行手册](plans/visual-matching-v2-runbook.md) | CLI 批处理命令速查（抽帧、匹配、分段、索引重建） |
 | **云盘实查、整理与批量操作** | [整理流程](workflows/organization.md) · [PikPak CLI 工具](tools/pikpak-cli.md)<br>`node scripts/cloud-organize.mjs plan --scope mypack` → `apply --plan ... --yes` → `verify --plan ...`<br>`node scripts/cloud-upgrade.mjs plan --max-height 720`<br>`node scripts/cloud-cleanup.mjs` | 官方 CLI 盘点、命名规整（省略 Twitter 出处）、批量整理/低清升级/清理（先 plan 审阅后 apply）、带时间戳回读与串行归档 |
 | **来源发现、研究规范与政策** | [研究流程](workflows/research.md) · [信息源指引](sources.md)<br>[来源复核政策](policies/source-review.md) · [浏览器生命周期](policies/browser-lifecycle.md) | 公开文字证据链、Edge 标签生命周期与公开页面许可边界 |
-| **搜图引擎与三帧采集** | [搜图状态](status/image-search.md) · [搜图流程](workflows/image-search.md) · [批量搜图流程](workflows/image-search-batch.md)<br>[浏览器接口](tools/image-search-browser.md) · [批量工具](tools/image-search-batch.md) | 质量帧提取、Lens/Yandex 20 槽位并发与图搜账本 |
+| **搜图引擎与三帧采集** | [搜图状态](status/image-search.md) · [搜图流程](workflows/image-search.md) · [批量搜图流程](workflows/image-search-batch.md)<br>[浏览器接口](tools/image-search-browser.md) · [批量工具](tools/image-search-batch.md) · [桥接器](tools/image-search-bridge.md) · [CLI 手册](tools/image-search-cli.md) | 质量帧提取、Lens/Yandex 20 槽位并发与图搜账本 |
 | **并行协同、账本与恢复** | [并行流程](workflows/parallel.md) · [恢复流程](workflows/recovery.md) · [查询账本](tools/search-ledger.md)<br>[来源发现流水线 CLI](tools/research-pipeline.md) · [Bangbros 目录](tools/bangbros-catalog.md) · [Jynx 合作清单](tools/jynx-maze-mike-collaborations.md) | 多 Worker 租期、故障先回读再修复、专项数据口径 |
+| **结构化模板与 Schema** | [研究结果 Schema](templates/research-result.schema.json) · [视觉结果 Schema](templates/research-visual-result.schema.json)<br>[Worker 任务包](templates/research-worker-packet.md) · [视觉复核模板](templates/visual-review.md) · [S3 扩展模板](templates/s3-key-expansion.md) | 流水线输出契约、视觉复核卡片与研究任务包规范 |
 
 ## 2. 当前生效架构与活跃方案 (Active Generation)
 
@@ -36,7 +37,8 @@
 
 以下文档均已并入主线，日常开发不再直接读取：
 
-### 3.1 V5–V8 架构与 UI 演进（2026-11-28 ~ 2026-11-30）
+### 3.1 V5–V12 架构与阶段审计（2026-11-28 ~ 2026-12-01）
+- **阶段续跑与审计交接**：[audit-wave-continuation-20261201.md](plans/audit-wave-continuation-20261201.md) · [handoff-20261130-twitter-audit.md](plans/handoff-20261130-twitter-audit.md)
 - **V8 UI 与跨端体验**：[ui-ux-v8-optimization-plan.md](plans/ui-ux-v8-optimization-plan.md)
 - **V7 统一 UI Kit 与缺陷收敛**：[ui-ux-v7-optimization-plan.md](plans/ui-ux-v7-optimization-plan.md) · [ui-ux-v7-tracking.md](plans/ui-ux-v7-tracking.md)
 - **V6 三端协同与防呆门禁**：[ui-ux-v6-optimization-plan.md](plans/ui-ux-v6-optimization-plan.md) · [ui-ux-v6-tracking.md](plans/ui-ux-v6-tracking.md)

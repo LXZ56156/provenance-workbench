@@ -77,6 +77,7 @@ node scripts/image-jobs.mjs plan <ID>
 
 | 场景 | 命令 / 文档 |
 |---|---|
+| 推特文件夹新增视频入库 | 8790 左侧栏点「一键运行 / 刷新」；或增量执行 `node scripts/twitter-workbench-run.mjs --stages scan,ingest,frames` → `--stages match,segments --tasks TW-xxxx` |
 | 云盘批量整理 | `node scripts/cloud-organize.mjs plan --scope mypack` → 审阅 `data/cloud-organize/*.md` → `apply --plan ... --yes` → `verify --plan ...` |
 | 片库低清批量升级 | `node scripts/cloud-upgrade.mjs plan --max-height 720` → 审阅 `runs/cloud-upgrade-*/plan.md` → `apply --plan ... --yes --limit 1` |
 | 云盘清理盘点（只读） | `node scripts/cloud-cleanup.mjs` → `runs/cloud-cleanup-*/plan.md`；`apply --plan ... --dry-run` 预演 |

@@ -4,8 +4,8 @@
 
 ## 1. 启动方式
 
-- **独立启动**：双击根目录 [双击启动网盘管家.cmd](file:///d:/projects/PikPak/双击启动网盘管家.cmd)（等价 `node scripts/drive-manager-launch.mjs` 或 `node apps/drive-manager/server.mjs --port 8792`）。
-- **全套一键启动**：双击根目录 [一键启动全部功能.cmd](file:///d:/projects/PikPak/一键启动全部功能.cmd)，或直接在 `8790` 工作台点击顶栏 **`🚀 一键拉起全套`** 自动后台拉起。
+- **独立启动**：双击根目录 [双击启动网盘管家.cmd](../../双击启动网盘管家.cmd)（等价 `node scripts/drive-manager-launch.mjs` 或 `node apps/drive-manager/server.mjs --port 8792`）。
+- **全套一键启动**：双击根目录 [一键启动全部功能.cmd](../../一键启动全部功能.cmd)，或直接在 `8790` 工作台点击顶栏 **`🚀 一键拉起全套`** 自动后台拉起。
 
 ## 2. 核心功能与防呆机制
 
@@ -31,7 +31,7 @@
 
 ### 2.4 回收站结算（`_trash/`）与 CLI 守护
 - 支持在 UI 查看所有已隔离对象、一键 **还原到原路径**，或执行 **二次口令确认永久清除**。
-- 命令行自动守护入口：[scripts/cloud-autopilot.mjs](file:///d:/projects/PikPak/scripts/cloud-autopilot.mjs)：
+- 命令行自动守护入口：[scripts/cloud-autopilot.mjs](../../scripts/cloud-autopilot.mjs)：
 
 ```powershell
 # 离线零云盘请求审计当前镜像
