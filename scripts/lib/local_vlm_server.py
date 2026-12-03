@@ -33,8 +33,8 @@ DEFAULT_MODELS_DIR = Path(os.environ.get("LOCAL_VLM_MODELS_DIR", r"D:\models\vlm
 MODEL_CANDIDATES: list[tuple[str, str, str, bool]] = [
     (
         "qwen3-vl-4b-abliterated",
-        "Qwen3-VL-4B-Instruct-Unredacted-MAX-Q8_0.gguf",
-        "mmproj-Qwen3-VL-4B-Instruct-Unredacted-MAX-f16.gguf",
+        "Qwen3-VL-4B-Instruct-Unredacted-MAX.Q8_0.gguf",
+        "Qwen3-VL-4B-Instruct-Unredacted-MAX.mmproj-f16.gguf",
         False,
     ),
     (
