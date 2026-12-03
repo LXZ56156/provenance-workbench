@@ -1043,6 +1043,44 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
       const activeState = activeRun?.runStatePath && fs.existsSync(activeRun.runStatePath)
         ? readJson(activeRun.runStatePath, null) : null;
       let value = activeState || readJson(runStatePath, null);
+      if (!activeState && path.basename(path.dirname(path.dirname(runStatePath))) === 'runs') {
+        const runsDir = path.join(root, 'runs');
+        if (fs.existsSync(runsDir)) {
+          const activeBatches = [];
+          for (const name of fs.readdirSync(runsDir)) {
+            const candidate = path.join(runsDir, name, 'batch-state.json');
+            if (!fs.existsSync(candidate)) continue;
+            try {
+              const st = fs.statSync(candidate);
+              const obj = readJson(candidate, null);
+              if (obj && obj.status === 'running' && (Date.now() - st.mtimeMs) < 30 * 60 * 1000) {
+                activeBatches.push({ obj, mtime: st.mtimeMs });
+              }
+            } catch {}
+          }
+          activeBatches.sort((a, b) => b.mtime - a.mtime);
+          if (activeBatches[0]) {
+            const b = activeBatches[0].obj;
+            value = {
+              schema_version: 1,
+              run_id: b.run_id || 'batch',
+              batch_run_id: b.run_id || 'batch',
+              status: 'running',
+              started_at_utc: b.started_at_utc,
+              updated_at_utc: b.updated_at_utc,
+              standalone_batch: true,
+              stages: {
+                match: {
+                  status: 'running',
+                  progress: Number(b.progress || 0),
+                  done: Number(b.counts?.done || 0),
+                  total: Number(b.counts?.total || 0),
+                },
+              },
+            };
+          }
+        }
+      }
       if (!activeState && activeRun?.child && processAlive(activeRun.child.pid)) {
         value = {
           schema_version: 1,
@@ -1053,7 +1091,7 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
           target_tasks: activeRun.tasks || [],
           stages: { frames: { status: 'running' } },
         };
-      } else if (!activeState && value) {
+      } else if (!activeState && !value?.standalone_batch && value) {
         const pointer = readJson(path.join(root, 'runs', '.workbench-last-rerun.json'), null);
         const rerunState = pointer?.run_state ? readJson(projectFile(root, pointer.run_state), null) : null;
         if (rerunState && (!value || String(rerunState.updated_at_utc || '') >= String(value.updated_at_utc || '') || pointer?.run_id === rerunState?.run_id)) {
@@ -1062,7 +1100,7 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
         }
       }
       if (value) {
-        const lockAlive = runnerBusy();
+        const lockAlive = runnerBusy() || Boolean(value.standalone_batch);
         const pauseRequested = Boolean(value.run_id && fs.existsSync(path.join(root, 'runs', String(value.run_id), 'pause.flag')));
         const nextStages = value.stages ? { ...value.stages } : {};
         let normalizedStatus = value.status;
