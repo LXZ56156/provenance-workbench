@@ -120,3 +120,24 @@ test('8791 server V5 endpoints: drive-state backend, sync-status, watch subscrip
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('resolveSingleVideoInFolder picks main video inside wrapper folder and skips sample files', async () => {
+  const { resolveSingleVideoInFolder } = await import('../scripts/lib/cloud-collection.mjs');
+  const fakeDownloads = {
+    async list(folderId) {
+      if (folderId === 'DIR_ROOT') {
+        return {
+          files: [
+            { id: 'SUB_1', name: 'Subs', type: 'folder', kind: 'drive#folder' },
+            { id: 'VID_SAMPLE', name: 'sample-clip.mp4', size: 80 * 1024 ** 2 },
+            { id: 'VID_MAIN', name: 'allanal.26.11.28.1080p.mp4', size: 2218545984 },
+          ],
+          next_page_token: '',
+        };
+      }
+      return { files: [], next_page_token: '' };
+    },
+  };
+  const picked = await resolveSingleVideoInFolder(fakeDownloads, 'DIR_ROOT');
+  assert.equal(picked?.id, 'VID_MAIN');
+});
