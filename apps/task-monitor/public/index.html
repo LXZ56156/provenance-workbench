@@ -38,12 +38,9 @@
       <span class="muted" id="runDetailText"></span>
     </div>
     <div class="controls">
-      <div class="seg-group" id="profileGroup" title="切换档位将在下一条任务/分段边界热生效，不牺牲准确率">
-        <button class="seg-btn" data-profile="low">极低 Low</button>
-        <button class="seg-btn" data-profile="desktop">桌面 Desktop</button>
-        <button class="seg-btn" data-profile="idle">闲置 Idle</button>
-        <button class="seg-btn" data-profile="v14_desktop_safe" title="桌面安全红线 ≤5.8GB：Qwen3-VL-4B Q8_0">V14 桌面 4B</button>
-        <button class="seg-btn" data-profile="v14_idle_max" title="离开/夜间满载：Qwen3.6-35B-A3B-Heretic Q4_K_M 终审">V14 满载 35B</button>
+      <div class="seg-group" id="profileGroup" title="按需切换显存与 VLM 大模型，下一条任务/分段边界热生效">
+        <button class="seg-btn" data-profile="v14_desktop_safe" title="你在用桌面时：Qwen3-VL-4B Q8_0，全机严守 ≤5.8 GB VRAM">桌面安全 4B (≤5.8GB)</button>
+        <button class="seg-btn" data-profile="v14_idle_max" title="离开/夜间挂机时：Qwen3.6-35B-A3B-Heretic 满载终审，以时间换极限精度">闲置满载 35B</button>
       </div>
       <button class="btn" id="tuneToggleBtn">微调参数</button>
       <button class="btn ok" id="resumeBtn">▶ 开始 / 继续</button>
@@ -55,10 +52,10 @@
     <div class="field"><label>CPU 线程</label><input id="inThreads" type="number" min="1" max="16" /></div>
     <div class="field"><label>VLM 线程</label><input id="inVlmThreads" type="number" min="1" max="12" /></div>
     <div class="field"><label>显存上限占比</label><input id="inCudaFrac" type="number" step="0.05" min="0.3" max="0.95" /></div>
-    <div class="field"><label>9B GPU 层数</label><input id="inNgl" type="number" min="0" max="99" /></div>
+    <div class="field"><label>VLM GPU 层数</label><input id="inNgl" type="number" min="0" max="99" /></div>
     <div class="field"><label>VLM 冷却 (ms)</label><input id="inCooldown" type="number" step="50" min="0" max="3000" /></div>
     <button class="btn ok" id="saveTuneBtn">保存并热应用</button>
-    <span class="muted" style="font-size:12px">提示：在下一条任务/分段边界自动热生效；若切换 9B 层数，重拉起本地 VLM 时生效。</span>
+    <span class="muted" style="font-size:12px">提示：在下一条任务/分段边界自动热生效；若切换 VLM 档位或层数，自动热切换本地 VLM 生效。</span>
   </section>
 
   <section class="live-banner">

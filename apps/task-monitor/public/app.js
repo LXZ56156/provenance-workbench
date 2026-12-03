@@ -195,13 +195,17 @@
       }
 
       const prof = data.profile || {};
-      currentProfileName = prof.profile || 'desktop';
+      currentProfileName = prof.profile || 'v14_desktop_safe';
+      const uiProfileKey = (currentProfileName === 'idle' || currentProfileName === 'v14_idle_max')
+        ? 'v14_idle_max'
+        : 'v14_desktop_safe';
       const eff = prof.effective || {};
       for (const btn of document.querySelectorAll('#profileGroup .seg-btn')) {
-        btn.classList.toggle('active', btn.dataset.profile === currentProfileName);
+        btn.classList.toggle('active', btn.dataset.profile === uiProfileKey);
       }
+      const vlmTag = uiProfileKey === 'v14_idle_max' ? '35B-Heretic 满载' : '4B Q8_0 (≤5.8GB)';
       document.getElementById('profileDesc').textContent =
-        (eff.label || currentProfileName) + ' | 线程=' + (eff.max_threads ?? '?') + ' | VRAM=' + Math.round((eff.cuda_mem_fraction ?? 0.55) * 100) + '% | 9B层=' + (eff.dense_ngl ?? '?');
+        (eff.label || currentProfileName) + ' | 模型=' + vlmTag + ' | 线程=' + (eff.max_threads ?? '?') + ' | VRAM=' + Math.round((eff.cuda_mem_fraction ?? 0.70) * 100) + '%';
 
       if (!document.getElementById('tuneDrawer').classList.contains('open')) {
         document.getElementById('inThreads').value = eff.max_threads ?? 3;
