@@ -2022,7 +2022,7 @@ def main() -> None:
                 write_json_atomic(results_path, results)
             _write_seg_progress(idx, tid_cur, "running")
             apply_runtime_profile_to_env(ROOT)
-            if check_pause_flag(root=ROOT):
+            if check_pause_flag(run_id=args.run_id, root=ROOT):
                 print(f"[pause] 检测到 pause.flag，在 segments 任务 {tid_cur} ({idx}/{tasks_total}) 安全落盘退出...", flush=True)
                 summary["finished_at_utc"] = utc_now()
                 summary["status"] = "paused"

@@ -178,3 +178,14 @@ def test_promote_high_confidence_disabled_under_v14():
     assert mod.promote_high_confidence(v13_rows, engine="v13") == 2
     assert v13_rows["TW-0177"]["auto"]["reason"] == "loftr_geometric_inliers_promoted"
     assert v13_rows["TW-0249"]["auto"]["reason"] == "high_confidence_promoted"
+
+
+def test_check_pause_flag_with_explicit_run_id(tmp_path: Path):
+    from lib.runtime_profile import check_pause_flag
+
+    flag_dir = tmp_path / "runs" / "v14-full-eval"
+    flag_dir.mkdir(parents=True)
+    assert check_pause_flag(run_id="v14-full-eval", root=tmp_path) is False
+    (flag_dir / "pause.flag").write_text('{"requested": true}\n', encoding="utf-8")
+    assert check_pause_flag(run_id="v14-full-eval", root=tmp_path) is True
+    assert check_pause_flag(root=tmp_path) is False

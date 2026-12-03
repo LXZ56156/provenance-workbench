@@ -17,6 +17,7 @@ import { loadSceneCloudMap, openDriveState } from './drive-state.mjs';
 import { writeJsonAtomic as writeJsonAtomicSafe } from './fs-atomic.mjs';
 import { handlePikPakAuthRoutes, isAuthError, readCli } from './pikpak-cli.mjs';
 import { clearSceneFeedback, feedbackForTask, recordLabelFeedback } from './search-feedback.mjs';
+import { resolvePlayTarget } from './stream-proxy.mjs';
 import { checkServicesStatus, ensureWorkspaceServices, handleUiPrefsRequest, serveSharedAsset } from './workspace-services.mjs';
 
 const DEFAULT_POTPLAYER = 'D:\\Soft\\PotPlayer\\PotPlayerMini64.exe';
@@ -1460,13 +1461,15 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
         if (typeof playUrl !== 'string' || !/^https?:\/\//i.test(playUrl)) {
           return json(response, 200, { ok: false, error: 'PLAY_URL_MISSING' });
         }
+        let playMeta = { proxied: false, threads: 1 };
         if (launchPlayer) {
           await launchPlayer(playUrl, potplayerExe);
         } else {
-          const child = spawn(potplayerExe, [playUrl], { detached: true, stdio: 'ignore', windowsHide: true });
+          playMeta = await resolvePlayTarget({ root, playUrl, filename: raw?.name || raw?.file?.name || 'video.mp4' });
+          const child = spawn(potplayerExe, [playMeta.targetUrl], { detached: true, stdio: 'ignore', windowsHide: true });
           child.unref();
         }
-        return json(response, 200, { ok: true, launched: true, file_id: fileId });
+        return json(response, 200, { ok: true, launched: true, file_id: fileId, proxied: playMeta.proxied, threads: playMeta.threads });
       } catch (error) {
         return json(response, 400, { ok: false, error: String(error?.message || error) });
       }
@@ -1490,7 +1493,18 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
     }
     if (request.method === 'POST' && url.pathname === '/api/pause') {
       if (!enableRunControls) return json(response, 403, { ok: false, error: 'RUN_CONTROLS_DISABLED' });
-      const value = runStatePath ? readJson(runStatePath, null) : null;
+      let value = runStatePath ? readJson(runStatePath, null) : null;
+      if ((!value || value.status !== 'running') && runStatePath && path.basename(path.dirname(path.dirname(runStatePath))) === 'runs') {
+        const runsDir = path.join(root, 'runs');
+        if (fs.existsSync(runsDir)) {
+          for (const name of fs.readdirSync(runsDir)) {
+            const c = path.join(runsDir, name, 'batch-state.json');
+            if (!fs.existsSync(c)) continue;
+            const obj = readJson(c, null);
+            if (obj && obj.status === 'running') { value = obj; break; }
+          }
+        }
+      }
       if (!value?.run_id) return json(response, 400, { ok: false, error: 'NO_RUN' });
       if (value.status !== 'running') return json(response, 409, { ok: false, error: 'NOT_RUNNING' });
       const runId = String(value.run_id);

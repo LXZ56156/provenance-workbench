@@ -2946,7 +2946,7 @@ def main() -> None:
 
     def _hot_check_runtime(stage_label: str) -> dict:
         prof = apply_runtime_profile_to_env(ROOT)
-        if check_pause_flag(root=ROOT):
+        if check_pause_flag(run_id=args.run_id, root=ROOT) or (out_dir / "pause.flag").exists():
             print(f"[pause] 检测到 pause.flag，在 {stage_label} 安全落盘退出...", flush=True)
             raise _GracefulPause(stage_label)
         return prof.get("effective") or {}

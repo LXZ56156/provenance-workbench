@@ -169,16 +169,22 @@ export function resolveActivePipeline(root = ROOT) {
         try {
           const stat = fs.statSync(bsPath);
           const bsObj = readJson(bsPath, null);
-          if (bsObj && bsObj.status === 'running') {
+          if (bsObj && (bsObj.status === 'running' || (bsObj.status === 'paused' && name !== 'twitter-match-current'))) {
             activeBatches.push({ name, bsPath, bsObj, mtime: stat.mtimeMs });
           }
         } catch {}
       }
-      activeBatches.sort((a, b) => b.mtime - a.mtime);
+      activeBatches.sort((a, b) => {
+        const aRun = a.bsObj.status === 'running' ? 1 : 0;
+        const bRun = b.bsObj.status === 'running' ? 1 : 0;
+        if (aRun !== bRun) return bRun - aRun;
+        return b.mtime - a.mtime;
+      });
       if (activeBatches[0]) {
         const picked = activeBatches[0];
+        const isRunningBatch = picked.bsObj.status === 'running';
         runId = String(picked.bsObj.run_id || picked.name);
-        lockAlive = true;
+        lockAlive = isRunningBatch;
         runState = readJson(path.join(root, 'runs', runId, 'run-state.json'), null) || {
           run_id: runId,
           status: picked.bsObj.status || 'running',
@@ -187,7 +193,8 @@ export function resolveActivePipeline(root = ROOT) {
           cloud_writes: picked.bsObj.cloud_writes ?? 0,
           started_at_utc: picked.bsObj.started_at_utc,
           updated_at_utc: picked.bsObj.updated_at_utc,
-          stages: { match: { status: 'running' } },
+          standalone_batch: true,
+          stages: { match: { status: picked.bsObj.status || 'running' } },
         };
       }
     }
@@ -899,6 +906,21 @@ export async function startTaskMonitorServer({
       fs.mkdirSync(runDir, { recursive: true });
       fs.rmSync(path.join(runDir, 'pause.flag'), { force: true });
       const rs = pipe.run_state || {};
+      const isStandaloneBatch = Boolean(rs.standalone_batch || (!fs.existsSync(path.join(runDir, 'run-state.json')) && fs.existsSync(path.join(runDir, 'batch-state.json'))));
+      if (isStandaloneBatch) {
+        const pyExe = path.join(root, '.venv-vision', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+        const engine = runId.startsWith('v14') ? 'v14' : 'v13';
+        const bArgs = [path.join(root, 'scripts', 'twitter-match-batch.py'), '--run-id', runId, '--out-dir', path.join('runs', runId), '--engine', engine];
+        const bLogFd = fs.openSync(path.join(runDir, 'batch.log'), 'a');
+        let bChild;
+        try {
+          bChild = spawn(pyExe, bArgs, { cwd: root, detached: true, windowsHide: true, stdio: ['ignore', bLogFd, bLogFd] });
+        } finally {
+          fs.closeSync(bLogFd);
+        }
+        bChild.unref();
+        return json(res, 200, { ok: true, run_id: runId, resumed: true, stages: ['match'], pid: bChild.pid });
+      }
       const stageEntries = Object.entries(rs.stages || {});
       const pendingStages = stageEntries.filter(([, v]) => v?.status !== 'complete').map(([k]) => k);
       let stages = pendingStages.length
