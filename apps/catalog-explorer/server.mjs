@@ -574,7 +574,9 @@ function searchHandler(search) {
       ORDER BY ${order} LIMIT ? OFFSET ?`;
     try {
       const result = queryPagedScenes({ countSql, sql, baseParams, page, pageSize, cloudState });
-      return { ...result, page, page_size: pageSize, scope, query: parsed };
+      const rawQ = String(search.get('q') || '').trim();
+      const uncataloged = (page === 1 && rawQ) ? queryUncatalogedDriveFiles(rawQ, 16) : [];
+      return { ...result, page, page_size: pageSize, scope, query: parsed, uncataloged_cloud: uncataloged };
     } catch (err) {
       if (err?.code !== 'ERR_SQLITE_ERROR' && !/fts5/i.test(String(err?.message || ''))) {
         throw err;
@@ -584,8 +586,8 @@ function searchHandler(search) {
       const likeTerms = [...(parsed.phrases || []), ...(parsed.positive || [])].filter(Boolean);
       if (!likeTerms.length && parsed.raw) likeTerms.push(parsed.raw);
       for (const term of likeTerms) {
-        likeClauses.push(`(lower(COALESCE(s.title, '')) LIKE '%' || lower(?) || '%' OR lower(COALESCE(s.description, '')) LIKE '%' || lower(?) || '%' OR lower(COALESCE(s.series, '')) LIKE '%' || lower(?) || '%' OR lower(COALESCE(s.movie_title, '')) LIKE '%' || lower(?) || '%')`);
-        likeParams.push(term, term, term, term);
+        likeClauses.push(`(lower(COALESCE(s.title, '')) LIKE '%' || lower(?) || '%' OR lower(COALESCE(s.description, '')) LIKE '%' || lower(?) || '%' OR lower(COALESCE(s.series, '')) LIKE '%' || lower(?) || '%' OR lower(COALESCE(s.movie_title, '')) LIKE '%' || lower(?) || '%' OR EXISTS (SELECT 1 FROM scene_actors sa WHERE sa.scene_id = s.id AND lower(sa.name) LIKE '%' || lower(?) || '%'))`);
+        likeParams.push(term, term, term, term, term);
       }
       for (const neg of parsed.negative || []) {
         likeClauses.push(`NOT (lower(COALESCE(s.title, '')) LIKE '%' || lower(?) || '%' OR lower(COALESCE(s.description, '')) LIKE '%' || lower(?) || '%')`);
@@ -596,7 +598,8 @@ function searchHandler(search) {
       const fbOrder = orderClause(sort, false);
       const fbSql = `SELECT ${sceneColumns}, NULL AS snippet FROM scenes s WHERE ${fbWhere} ORDER BY ${fbOrder} LIMIT ? OFFSET ?`;
       const result = queryPagedScenes({ countSql: fbCountSql, sql: fbSql, baseParams: likeParams, page, pageSize, cloudState });
-      return { ...result, page, page_size: pageSize, scope, query: { ...parsed, fallback: 'like' } };
+      const uncataloged = (page === 1 && parsed.raw) ? queryUncatalogedDriveFiles(parsed.raw, 16) : [];
+      return { ...result, page, page_size: pageSize, scope, query: { ...parsed, fallback: 'like' }, uncataloged_cloud: uncataloged };
     }
   }
   const countSql = `SELECT COUNT(*) AS n FROM scenes s WHERE ${where.clauses.join(' AND ') || '1=1'}`;
@@ -605,7 +608,47 @@ function searchHandler(search) {
     WHERE ${where.clauses.join(' AND ') || '1=1'}
     ORDER BY ${order} LIMIT ? OFFSET ?`;
   const result = queryPagedScenes({ countSql, sql, baseParams: params, page, pageSize, cloudState });
-  return { ...result, page, page_size: pageSize, scope, query: parsed };
+  const rawQ = String(search.get('q') || '').trim();
+  const uncataloged = (page === 1 && rawQ) ? queryUncatalogedDriveFiles(rawQ, 16) : [];
+  return { ...result, page, page_size: pageSize, scope, query: parsed, uncataloged_cloud: uncataloged };
+}
+
+function queryUncatalogedDriveFiles(rawQuery, limit = 16) {
+  if (!driveDb) return [];
+  const terms = String(rawQuery || '').trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
+  if (!terms.length) return [];
+  try {
+    const clauses = [
+      'cf.trashed = 0',
+      'cf.size >= 52428800',
+      "cf.file_id NOT IN (SELECT file_id FROM scene_cloud WHERE file_id IS NOT NULL)",
+      "(cf.path LIKE 'Actress/%' OR lower(cf.name) LIKE '%mike%' OR lower(cf.name) LIKE '%manyvids%' OR lower(cf.name) LIKE '%dirtyauditions%')",
+    ];
+    const params = [];
+    for (const t of terms) {
+      clauses.push("(lower(cf.name || ' ' || cf.path) LIKE '%' || ? || '%')");
+      params.push(t);
+    }
+    const rows = driveDb.prepare(`
+      SELECT cf.file_id, cf.name, cf.path, cf.size, cf.duration, cf.width, cf.height
+      FROM cloud_files cf
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY CASE WHEN lower(cf.name) LIKE '%mike%' OR lower(cf.name) LIKE '%manyvids%' THEN 0 ELSE 1 END, cf.size DESC
+      LIMIT ?
+    `).all(...params, limit * 3);
+    const seen = new Set();
+    const out = [];
+    for (const r of rows) {
+      const key = `${r.name}|${r.size}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(r);
+      if (out.length >= limit) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 async function sceneHandler(id) {
@@ -757,7 +800,8 @@ function actorHandler(name, search) {
     WHERE lower(a1.name) = lower(?) AND a1.scene_id IN (SELECT id FROM scenes s WHERE ${where.clauses.join(' AND ')})
       AND lower(a2.name) != lower(?)
     GROUP BY lower(a2.name) ORDER BY n DESC, name LIMIT 24`).all(name, ...where.params, name);
-  return { name, ...result, page, page_size: pageSize, co_actors: coActors, scope };
+  const uncataloged = page === 1 ? queryUncatalogedDriveFiles(name, 24) : [];
+  return { name, ...result, page, page_size: pageSize, co_actors: coActors, scope, uncataloged_cloud: uncataloged };
 }
 
 function studioHandler(id, search) {
@@ -1395,14 +1439,36 @@ async function finalizeCloudTask(row, raw) {
 
 async function pollCloudTask(sceneId, force = false) {
   let row = loadCloudTask(sceneId);
-  const canRetryFolderZero = row?.status === 'failed' && String(row.error_code || '').startsWith('FILE_TOO_SMALL:0') && Boolean(row.file_id);
-  if (!row || row.status === 'ready' || (row.status === 'failed' && !canRetryFolderZero)) return row;
+  const canRetryFolder = row?.status === 'failed'
+    && Boolean(row.file_id)
+    && (String(row.error_code || '').startsWith('FILE_TOO_SMALL:0')
+      || (force && row.error_code === 'TASK_TIMEOUT'));
+  if (!row || row.status === 'ready' || (row.status === 'failed' && !canRetryFolder)) return row;
   const now = Date.now();
   const last = taskPollAt.get(row.task_id) || 0;
   if (!force && (now - last < TASK_POLL_INTERVAL)) return row;
   taskPollAt.set(row.task_id, now);
   const created = Date.parse(row.created_at);
   if (Number.isFinite(created) && now - created > TASK_TIMEOUT) {
+    if (row.file_id) {
+      try {
+        const fileRaw = await downloads.getRaw(row.file_id);
+        const file = fileRaw?.file || fileRaw;
+        const size = Number(file?.size) || 0;
+        if (size > 50 * 1024 ** 2) {
+          return await finalizeCloudTask(row, { file_id: row.file_id, file_name: file.name });
+        }
+        if (isCloudFolder(file)) {
+          const collection = parseCollection(row.collection_json);
+          const inner = collection
+            ? await resolveCollectionFile(downloads, row.file_id, collection)
+            : await resolveSingleVideoInFolder(downloads, row.file_id);
+          if (inner) {
+            return await finalizeCloudTask(row, { file_id: inner.id, file_name: inner.name });
+          }
+        }
+      } catch { /* fall through to timeout */ }
+    }
     row = { ...row, status: 'failed', error_code: 'TASK_TIMEOUT', updated_at: new Date().toISOString() };
     upsertCloudTask(row);
     return row;
@@ -1715,11 +1781,18 @@ async function cloudPlayHandler(req, res) {
   let body;
   try { body = await readJsonBody(req); } catch (error) { return fail(res, error.status || 400, error.message); }
   const sceneId = typeof body?.scene_id === 'string' ? body.scene_id : '';
-  if (!sceneId) return fail(res, 400, 'scene_id required');
-  let fileId = cloudByScene.get(sceneId)?.file_id || null;
-  if (!fileId) {
-    const task = loadCloudTask(sceneId);
-    if (task?.status === 'ready') fileId = task.file_id;
+  const directFileId = typeof body?.file_id === 'string' ? body.file_id.trim() : '';
+  if (!sceneId && !directFileId) return fail(res, 400, 'scene_id or file_id required');
+  let fileId = null;
+  if (sceneId) {
+    fileId = cloudByScene.get(sceneId)?.file_id || null;
+    if (!fileId) {
+      const task = loadCloudTask(sceneId);
+      if (task?.status === 'ready') fileId = task.file_id;
+    }
+  } else if (directFileId && driveDb) {
+    const row = driveDb.prepare('SELECT file_id FROM cloud_files WHERE file_id = ? AND trashed = 0').get(directFileId);
+    if (row?.file_id) fileId = row.file_id;
   }
   if (!fileId) return fail(res, 404, 'no playable cloud file');
   if (!fs.existsSync(CONFIG.potplayer_exe)) return fail(res, 500, 'PotPlayer not found');

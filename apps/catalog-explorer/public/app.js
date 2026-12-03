@@ -1286,8 +1286,9 @@
         pageSubtitleEl.textContent = `${data.total} 场 ${state.scope === 'all' ? '目录作品' : 'Mike 场次'} · 合作演员 ${data.co_actors.length} 位`;
         renderCoActors(data.co_actors);
         renderCards(data.items);
+        renderUncatalogedCloud(data.uncataloged_cloud || []);
         renderPager(data.total, data.page_size);
-        resultCountEl.textContent = `共 ${data.total} 场`;
+        resultCountEl.textContent = `共 ${data.total} 场` + (data.uncataloged_cloud?.length ? ` + ${data.uncataloged_cloud.length} 部网盘未编目` : '');
         setStatus('');
       } else if (state.view === 'studio' && state.studio) {
         data = await api('/api/studio', { id: state.studio, scope: state.scope, ...filterParams(), page: state.page });
@@ -1295,6 +1296,7 @@
         const name = data.studio_name || studioMap.get(state.studio) || state.studio;
         pageTitleEl.textContent = name;
         pageSubtitleEl.textContent = `${data.total} 场`;
+        renderUncatalogedCloud([]);
         renderCards(data.items);
         renderPager(data.total, data.page_size);
         resultCountEl.textContent = `共 ${data.total} 场`;
@@ -1305,8 +1307,9 @@
         pageTitleEl.textContent = state.scope === 'all' ? '全部官方目录' : 'Mike 生态圈';
         pageSubtitleEl.textContent = `${state.scope === 'all' ? '全部场次' : 'Mike 相关场次'}${state.q ? ` · 搜索 “${state.q}”` : ''}`;
         renderCards(data.items);
+        renderUncatalogedCloud(data.uncataloged_cloud || []);
         renderPager(data.total, data.page_size);
-        resultCountEl.textContent = `共 ${data.total} 场`;
+        resultCountEl.textContent = `共 ${data.total} 场` + (data.uncataloged_cloud?.length ? ` + ${data.uncataloged_cloud.length} 部网盘未编目` : '');
         setStatus('');
       }
     } catch (error) {
@@ -1326,6 +1329,48 @@
     resultsEl.parentElement.insertBefore(box, resultsEl);
     box.querySelectorAll('[data-actor-filter]').forEach(button => {
       button.addEventListener('click', () => openActor(button.dataset.actorFilter));
+    });
+  }
+
+  function renderUncatalogedCloud(list) {
+    const existing = document.getElementById('uncatalogedCloudBox');
+    if (existing) existing.remove();
+    if (!Array.isArray(list) || !list.length) return;
+    const box = document.createElement('div');
+    box.id = 'uncatalogedCloudBox';
+    box.className = 'filter-block';
+    box.style.marginTop = '16px';
+    const rowsHtml = list.map((f) => {
+      const gb = f.size ? (Number(f.size) / (1024 ** 3)).toFixed(2) + ' GB' : '';
+      const res = f.height ? `${f.height}p` : '';
+      const dur = f.duration ? `${Math.round(Number(f.duration) / 60)}m` : '';
+      const meta = [res, gb, dur, f.path].filter(Boolean).join(' · ');
+      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border-bottom:1px solid rgba(255,255,255,0.08)">
+        <div style="min-width:0;flex:1">
+          <div style="font-weight:600;word-break:break-all">${esc(f.name)}</div>
+          <div class="muted" style="font-size:12px;word-break:break-all">${esc(meta)}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0">
+          <button class="btn primary" data-uncat-play="${esc(f.file_id)}">▶ 播放</button>
+          <a class="btn" href="http://127.0.0.1:8792/?tab=browse&q=${encodeURIComponent(f.name)}" target="_blank">8792 定位</a>
+        </div>
+      </div>`;
+    }).join('');
+    box.innerHTML = `<div class="filter-title"><span>网盘已持有 · 未编目影片（含 ManyVids / 独立发行，共 ${list.length} 部）</span></div><div>${rowsHtml}</div>`;
+    resultsEl.parentElement.insertBefore(box, resultsEl.nextSibling);
+    box.querySelectorAll('[data-uncat-play]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const fid = btn.dataset.uncatPlay;
+        btn.disabled = true;
+        try {
+          const r = await api('/api/cloud/play', {}, { file_id: fid });
+          showToast(r.ok ? '已唤起 PotPlayer 播放' : `播放失败：${r.error || '未知错误'}`);
+        } catch (err) {
+          showToast(`播放失败：${err.message}`);
+        } finally {
+          btn.disabled = false;
+        }
+      });
     });
   }
 

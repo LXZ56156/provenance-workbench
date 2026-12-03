@@ -1022,6 +1022,41 @@ def sync_latest(
                     scanned.extend(fetch_studio_page(studio_id, p, http_get=http_get, http_post_json=http_post_json))
                 except Exception as e:
                     print(f"[{studio_id}] 第 {p} 页异常跳过: {e}")
+            if studio_id == "dirtyauditions" and pages >= 2:
+                try:
+                    smap_xml = fetch_html("https://dirtyauditions.com/sitemap.xml", timeout=15, http_get=http_get)
+                    smap_urls = [u for u in re.findall(r"<loc>([^<]+)</loc>", smap_xml) if "/scenes/" in u]
+                    known_set = {s.get("url", "").lower() for s in scanned} | existing_urls
+                    missing_urls = [u for u in smap_urls if u.lower() not in known_set]
+                    smap_added = 0
+                    for m_url in missing_urls[:100]:
+                        try:
+                            d_html = fetch_html(m_url, timeout=12, http_get=http_get)
+                            nm = re.search(r'<script[^>]*id=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>', d_html, re.S)
+                            if not nm:
+                                continue
+                            sc = (json.loads(nm.group(1)).get("props") or {}).get("pageProps", {}).get("content") or {}
+                            if not isinstance(sc, dict) or not sc.get("title"):
+                                continue
+                            slug_v = str(sc.get("slug") or m_url.rstrip("/").split("/")[-1])
+                            scanned.append({
+                                "studio_id": "dirtyauditions",
+                                "url": f"https://dirtyauditions.com/scenes/{slug_v}",
+                                "slug": slug_v,
+                                "title": clean_scene_title(sc.get("title"), slug_v),
+                                "models": extract_model_names(sc.get("models") or sc.get("actors") or []),
+                                "date": normalize_date(sc.get("publish_date") or sc.get("filmed_date")),
+                                "runtime": sc.get("duration"),
+                                "description": sc.get("description"),
+                                "extra_thumbnails": sc.get("extra_thumbnails") or [],
+                                "referer": "https://dirtyauditions.com/",
+                            })
+                            smap_added += 1
+                        except Exception as ex:
+                            print(f"[dirtyauditions] sitemap 项失败 {m_url}: {ex}")
+                    print(f"[dirtyauditions] sitemap 缺口 {len(missing_urls)} 项，补充解析 {smap_added} 项")
+                except Exception as e:
+                    print(f"[dirtyauditions] sitemap 补全异常: {e}")
 
         unique_scanned = list({s["url"]: s for s in scanned if s.get("url")}.values())
         print(f"[{studio_id}] 本次解析出 {len(unique_scanned)} 个有效场景")
@@ -1033,8 +1068,6 @@ def sync_latest(
             slug = item.get("slug") or ""
             clean_slug = re.sub(r"-(?:allanal|analonly|nympho|swallowed|trueanal)$", "", slug, flags=re.I)
             if detect_syndicated_studio(studio_id, item.get("title"), slug):
-                continue
-            if studio_id == "dirtyauditions" and clean_slug and clean_slug.lower() in mjedge_slugs:
                 continue
 
             s_id = scene_id_for(studio_id, s_url)
