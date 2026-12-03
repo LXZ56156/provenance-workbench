@@ -34,7 +34,7 @@ MODEL_CANDIDATES: list[tuple[str, str, str, bool]] = [
     (
         "qwen3-vl-4b-abliterated",
         "Qwen3-VL-4B-Instruct-Unredacted-MAX.Q8_0.gguf",
-        "Qwen3-VL-4B-Instruct-Unredacted-MAX.mmproj-f16.gguf",
+        "Qwen3-VL-4B-Instruct-Unredacted-MAX.mmproj-q8_0.gguf",
         False,
     ),
     (
@@ -240,8 +240,9 @@ def ensure_local_vlm_server(
         pass
     vlm_profile = (os.environ.get("VLM_PROFILE") or "v13").strip().lower()
     is_v14_profile = vlm_profile == "v14"
-    if is_v14_profile and ctx_size > 8192:
-        ctx_size = 8192
+    if is_v14_profile and ctx_size > 4096 and not os.environ.get("LOCAL_VLM_CTX_SIZE"):
+        # V14 4x2 法医拼图 + 5 维 JSON 实际仅需 ~1500-2000 tokens；4096 严守全机显存 ≤ 5.8 GB
+        ctx_size = 4096
     size_gb = float(assets.get("size_gb") or _model_size_gb(assets["model"]))
     env_ncmoe = os.environ.get("LOCAL_VLM_N_CPU_MOE", "").strip()
     if n_cpu_moe is not None:

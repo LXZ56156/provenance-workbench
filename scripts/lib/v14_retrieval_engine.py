@@ -327,7 +327,9 @@ def get_dino_extractor(device: str = "cuda"):
         try:
             model = timm.create_model(name, pretrained=True, num_classes=0).eval().to(dev)
             if dev.type == "cuda":
-                model = model.half()
+                # DINOv3-ViT-L/16 在 FP16 下易溢出 NaN；Ada Lovelace (RTX 4060) 原生支持 BF16，动态范围同 FP32
+                dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
+                model = model.to(dtype=dtype)
             cfg = timm.data.resolve_model_data_config(model)
             transform = timm.data.create_transform(**cfg, is_training=False)
             _DINO_MODEL = model
@@ -345,15 +347,16 @@ def extract_dino_embeddings_batch(pil_images: Sequence[Image.Image], *, batch_si
     if not pil_images:
         return np.zeros((0, 1), dtype=np.float32)
     model, transform, _ = get_dino_extractor("cuda")
-    dev = next(model.parameters()).device
-    use_fp16 = dev.type == "cuda"
+    p0 = next(model.parameters())
+    dev = p0.device
+    dtype = p0.dtype
     outs: list[np.ndarray] = []
     with torch.no_grad():
         for i in range(0, len(pil_images), batch_size):
-            batch = torch.stack([transform(im.convert("RGB")) for im in pil_images[i : i + batch_size]]).to(dev)
-            if use_fp16:
-                batch = batch.half()
+            batch = torch.stack([transform(im.convert("RGB")) for im in pil_images[i : i + batch_size]]).to(dev, dtype=dtype)
             feats = model(batch).float().cpu().numpy()
+            if not np.all(np.isfinite(feats)):
+                feats = np.nan_to_num(feats, nan=0.0, posinf=0.0, neginf=0.0)
             outs.append(_l2_normalize(feats))
     return np.vstack(outs)
 
