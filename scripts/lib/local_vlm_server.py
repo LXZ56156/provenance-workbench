@@ -32,6 +32,24 @@ DEFAULT_MODELS_DIR = Path(os.environ.get("LOCAL_VLM_MODELS_DIR", r"D:\models\vlm
 # 主力与备选无审查多模态模型优先级列表（优先低内存机型，GGUF + F16/BF16 mmproj）
 MODEL_CANDIDATES: list[tuple[str, str, str, bool]] = [
     (
+        "qwen3-vl-4b-abliterated",
+        "Qwen3-VL-4B-Instruct-Unredacted-MAX-Q8_0.gguf",
+        "mmproj-Qwen3-VL-4B-Instruct-Unredacted-MAX-f16.gguf",
+        False,
+    ),
+    (
+        "qwen3-vl-8b-abliterated",
+        "Qwen3-VL-8B-Instruct-abliterated-IQ4_XS.gguf",
+        "mmproj-Qwen3-VL-8B-Instruct-abliterated-f16.gguf",
+        False,
+    ),
+    (
+        "qwen3.5-9b-uncensored-iq4xs",
+        "Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-IQ4_XS.gguf",
+        "mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf",
+        False,
+    ),
+    (
         "qwen3.5-9b-uncensored",
         "Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf",
         "mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf",
@@ -220,6 +238,10 @@ def ensure_local_vlm_server(
         ctx_size = int(os.environ.get("LOCAL_VLM_CTX_SIZE", str(ctx_size)))
     except Exception:
         pass
+    vlm_profile = (os.environ.get("VLM_PROFILE") or "v13").strip().lower()
+    is_v14_profile = vlm_profile == "v14"
+    if is_v14_profile and ctx_size > 8192:
+        ctx_size = 8192
     size_gb = float(assets.get("size_gb") or _model_size_gb(assets["model"]))
     env_ncmoe = os.environ.get("LOCAL_VLM_N_CPU_MOE", "").strip()
     if n_cpu_moe is not None:
@@ -236,7 +258,10 @@ def ensure_local_vlm_server(
         else:
             attempts_moe = [("n_cpu_moe", 32), ("cpu_moe", None)]
     else:
-        if size_gb <= 7.0:
+        if is_v14_profile and size_gb <= 4.9:
+            # V14 桌面友好主力（4B Q8_0 / 8B-9B IQ4_XS ≤ 4.9 GB）：全 GPU 卸载稳守 ≤ 5.8 GB VRAM，35-60 t/s
+            attempts_moe = [("dense_ngl", 99), ("dense_ngl", 28), ("dense_ngl", 18)]
+        elif size_gb <= 7.0:
             # 9B Q4 紧凑模型：默认 14 层进显存（预留 >3.5GB 显存给桌面 DWM 与视频硬解，避免看视频卡顿）
             attempts_moe = [("dense_ngl", int(os.environ.get("LOCAL_VLM_DENSE_NGL", "14"))), ("dense_ngl", 12), ("dense_ngl", 8), ("dense_ngl", 4)]
         else:
@@ -254,8 +279,9 @@ def ensure_local_vlm_server(
     cache_ram_mib = str(int(os.environ.get("LOCAL_VLM_CACHE_RAM_MIB", "384")))
     prio = str(max(-1, min(3, int(os.environ.get("LOCAL_VLM_PRIO", "-1")))))
     threads = str(int(os.environ.get("LOCAL_VLM_THREADS", "2")))
-    default_budget = "512" if resolved_tier == "precision_max" else "128"
+    default_budget = "0" if is_v14_profile else ("512" if resolved_tier == "precision_max" else "128")
     eff_budget = str(int(reasoning_budget if reasoning_budget is not None else os.environ.get("LOCAL_VLM_REASONING_BUDGET", default_budget)))
+    eff_reasoning_flag = "off" if is_v14_profile else (os.environ.get("LOCAL_VLM_REASONING", "on").strip() or "on")
 
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     for mode, val in attempts_moe:
@@ -276,7 +302,7 @@ def ensure_local_vlm_server(
             "--cache-type-v", "q8_0",
             "--mmproj-offload",
             "--jinja",
-            "--reasoning", os.environ.get("LOCAL_VLM_REASONING", "on").strip() or "on",
+            "--reasoning", eff_reasoning_flag,
             "--reasoning-format", "deepseek",
             "--reasoning-budget", eff_budget,
             "--prio", prio,

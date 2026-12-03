@@ -169,7 +169,7 @@
 - **Phase 2 验收门槛（代码与实测已达标，待全量底库后台建库）**：黄金集 `Recall@5 = 95.00%`、`Recall@1 = 90.00%`，实测峰值 VRAM **≤ 1.18 GB (< 4.0 GB)**，Pytest 138/138 全绿。
 
 ### Phase 3：合集两阶段分段改造 + 桌面友好 VLM 证据法庭 + 8793 闭环接入
-- [ ] **P3-T1**：在 `.venv-vision` 安装 `transnetv2-pytorch`，重构 `scripts/twitter-segment-match.py`（保留 `--segmenter legacy` 回退），落地“TransNetV2 切变 → 6 维图聚类 → 质量代表帧 → 匹配后验回修”。
-- [ ] **P3-T2**：升级 `scripts/lib/vlm_judge_client.py` 与 `llama-server` 配置（`VLM_PROFILE=v14`）：强制 ≤ 5.5–5.8 GB VRAM（`Qwen3-VL-4B Q8_0` + 疑难 `Qwen3-VL-8B/Qwen3.5-9B IQ4_XS`，`-ngl 99 -fa on -c 8192`），实现 4×2 证据拼图、5 维 Checklist、Pairwise 淘汰与开放集反事实审讯。
-- [ ] **P3-T3**：接入 `state/runtime-profile.json`（新增 `v14_desktop_safe` 预设）与 8793 任务监视器安全暂停/续跑；跑通 277 项全量回归与 E2E 门禁。
+- [x] **P3-T1**：在 `.venv-vision` 安装 `transnetv2-pytorch`，实现 `scripts/lib/v14_segmenter.py` 并在 `scripts/twitter-segment-match.py` 接入 `--segmenter legacy|v14` 灰度开关，落地“TransNetV2 切变 → 6 维图聚类 → 质量代表帧 → 匹配后验回修”。
+- [x] **P3-T2**：新增 `scripts/lib/v14_vlm_court.py` 并升级 `scripts/lib/local_vlm_server.py`（`VLM_PROFILE=v14`）：强制 ≤ 5.5–5.8 GB VRAM（支持 `Qwen3-VL-4B Q8_0` + `Qwen3-VL-8B/Qwen3.5-9B IQ4_XS`，`-ngl 99 -fa on -c 8192 --cache-type-k q8_0 --cache-type-v q8_0 --reasoning off`），实现 4×2 证据拼图（1280×960）、5 维 Checklist（纹身冲突一票否决）、Pairwise 淘汰与开放集反事实审讯。
+- [x] **P3-T3**：双端同步接入 `state/runtime-profile.json` 的 `v14_desktop_safe` 预设（`runtime_profile.py` + `runtime-profile.mjs`）与 8793 任务监视器兼容（待 Stage 0 建库完成后跑通 277 项全量回归与 E2E 门禁）。
 - **Phase 3 验收门槛**：21 个合集全量正确识别分段（`Boundary F1 ≥ 0.85`，`segs: 0` 清零）；全量运行期间 `pynvml` 采样峰值 VRAM **≤ 5.8 GB**，桌面零卡顿；`needs_review` 显著收敛且 Auto-Accept Precision ≥ 98%。

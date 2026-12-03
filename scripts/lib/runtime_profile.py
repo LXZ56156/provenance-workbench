@@ -50,6 +50,19 @@ PROFILE_PRESETS: dict[str, dict[str, Any]] = {
         "segment_sleep_ms": 0,
         "prio": -1,
     },
+    "v14_desktop_safe": {
+        "name": "v14_desktop_safe",
+        "label": "V14 桌面安全高精度 (≤5.8GB VRAM)",
+        "max_threads": 4,
+        "vlm_threads": 3,
+        "cuda_mem_fraction": 0.70,
+        "dense_ngl": 99,
+        "concurrency": 1,
+        "vlm_cooldown_ms": 150,
+        "phase_a_sleep_ms": 200,
+        "segment_sleep_ms": 20,
+        "prio": -1,
+    },
 }
 
 _NUMERIC_KEYS = (

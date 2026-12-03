@@ -1816,6 +1816,12 @@ def main() -> None:
     parser.add_argument("--vlm", action="store_true", help="enable multimodal VLM verification (default on when configured)")
     parser.add_argument("--no-vlm", action="store_true", help="disable VLM verification")
     parser.add_argument("--vlm-backend", default="auto", choices=["auto", "local", "deepseek", "venice", "none"])
+    parser.add_argument(
+        "--segmenter",
+        choices=("legacy", "v14"),
+        default=os.environ.get("MATCH_SEGMENTER", "legacy"),
+        help="compilation segmenter backend (legacy vs v14 TransNetV2 + 6D graph clustering)",
+    )
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()

@@ -47,6 +47,20 @@ export const PROFILE_PRESETS = {
     segment_sleep_ms: 0,
     prio: -1,
   },
+  v14_desktop_safe: {
+    name: 'v14_desktop_safe',
+    label: 'V14 桌面安全高精度 (≤5.8GB VRAM)',
+    description: 'V14 分阶段串行高精度模式，严守 ≤5.8 GB VRAM 为 Windows 桌面留足 2.2+ GB 余量',
+    max_threads: 4,
+    vlm_threads: 3,
+    cuda_mem_fraction: 0.70,
+    dense_ngl: 99,
+    concurrency: 1,
+    vlm_cooldown_ms: 150,
+    phase_a_sleep_ms: 200,
+    segment_sleep_ms: 20,
+    prio: -1,
+  },
 };
 
 export function runtimeProfilePath(root = ROOT) {
