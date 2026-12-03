@@ -1772,7 +1772,8 @@ def score_rows(frames: list[str], rows: list[dict],
                detected_studios: list[str] | None = None,
                *,
                soft_veto: bool = False,
-               precision_max: bool = False) -> list[dict]:
+               precision_max: bool = False,
+               engine: str = "v13") -> list[dict]:
     # 启用 VLM 时，先做全量轻量化粗排（V4 Qwen3-VL / SigLIP + face_index + 研究线索），再按最优帧对精排
     pref_kind, sig_matrix, sig_map = _get_visual_prefilter_lookup() if (soft_veto and len(rows) > 15) else ("none", None, {})
     use_siglip_prefilter = False
@@ -2052,6 +2053,9 @@ def score_rows(frames: list[str], rows: list[dict],
             if max_face_sim < 0.25:
                 face_veto = True
                 base_score *= (0.40 if soft_veto else 0.05)
+            elif engine == "v14":
+                # V14 平滑连续人脸加成，消除 0.40 悬崖跳变导致的排序倒挂（如 TW-0155）
+                base_score *= (1.0 + max(0.0, max_face_sim - 0.25) * 1.2)
             elif max_face_sim >= 0.40:
                 base_score *= (1.0 + max_face_sim * 2.0)
 
@@ -2118,7 +2122,8 @@ def score_rows(frames: list[str], rows: list[dict],
 
 
 def review_entry(task: dict, frames: list[str], rows: list[dict],
-                 *, threshold: float, source: str, max_keep: int = 3) -> dict:
+                 *, threshold: float, source: str, max_keep: int = 3,
+                 engine: str = "v13") -> dict:
     top_rows = rows[:max_keep]
     best = top_rows[0] if top_rows else None
     for row in top_rows:
@@ -2128,7 +2133,19 @@ def review_entry(task: dict, frames: list[str], rows: list[dict],
     # agreement may auto-accept; medium stays reviewable; low is shown as a
     # low-confidence lead instead of a confident answer.
     confidence = str(best.get("confidence") or "") if best is not None else ""
-    loftr_pass = int((best or {}).get("ransac_inliers") or 0) >= 25
+    best_face = best.get("face_similarity") if best is not None else None
+    best_fg = best.get("fg_inliers") if best is not None else None
+    best_bg = best.get("bg_inliers") if best is not None else None
+    has_fg_bg_split = (best_fg is not None or best_bg is not None) and (int(best_fg or 0) + int(best_bg or 0) > 0)
+    # 修复 TW-0177 类无脸/低脸验证 loftr_auto 误判：禁止在人脸冲突、同布景陷阱或纯背景无前景佐证时强行放行
+    loftr_face_ok = (best_face is None) or (float(best_face) >= 0.38)
+    loftr_fg_ok = (not has_fg_bg_split) or (int(best_fg or 0) >= 10)
+    loftr_pass = (
+        int((best or {}).get("ransac_inliers") or 0) >= 25
+        and loftr_face_ok
+        and loftr_fg_ok
+        and not bool((best or {}).get("studio_set_trap_risk"))
+    )
     if best is not None and best.get("user_ground_truth"):
         best["auto_scene_match"] = True
         best["review_match"] = False
@@ -2164,7 +2181,7 @@ def review_entry(task: dict, frames: list[str], rows: list[dict],
         stage = "blocked_no_candidates"
         reason = f"{source}_no_previews"
         auto = {"auto_scene_match": False, "reason": reason}
-    return {
+    entry = {
         "task_id": task.get("task_id"),
         "task_name": (task.get("metadata") or {}).get("name"),
         "task_status": task.get("status"),
@@ -2184,6 +2201,12 @@ def review_entry(task: dict, frames: list[str], rows: list[dict],
         "reason": reason,
         "cloud_writes": 0,
     }
+    if engine == "v14" and top_rows:
+        from lib.v14_calibrated_scorer import apply_v14_scoring_and_guardrails
+        entry = apply_v14_scoring_and_guardrails(entry)
+        entry["stage_text"] = STAGE_TEXT.get(entry["stage"], entry.get("stage_text", ""))
+        entry["progress"] = STAGE_PROGRESS.get(entry["stage"], entry.get("progress", 0))
+    return entry
 
 
 def apply_vlm_judgment(entry: dict, vlm_res: dict, *, has_isolate: bool = False) -> dict:
@@ -2697,6 +2720,12 @@ def main() -> None:
         help="enable Precision-Max pipeline (14 frames, 960px LoFTR, full SegFormer/Rerank, 35B-Heretic escalation)",
     )
     parser.add_argument("--fast", action="store_true", help="disable Precision-Max overrides even if PIKPAK_PRECISION_MAX=1")
+    parser.add_argument(
+        "--engine",
+        choices=("v13", "v14"),
+        default=os.environ.get("MATCH_ENGINE", "v13"),
+        help="matching/scoring engine version (v13 legacy vs v14 calibrated scorer + guardrails)",
+    )
     parser.add_argument("--refresh-provenance", action="store_true", help="offline provenance OCR/low-res audit refresh on existing results.json without re-running VLM/CV")
     parser.add_argument("--phase-ab-only", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--phase-c-only", action="store_true", help=argparse.SUPPRESS)
@@ -3198,6 +3227,7 @@ def main() -> None:
                             detected_studios=[w for w in watermarks if not w.startswith("isolate:")],
                             soft_veto=vlm_active,
                             precision_max=bool(args.precision_max),
+                            engine=args.engine,
                         )
                         rerank_active = (not args.no_rerank)
                         phase_a_keep = max(args.vlm_top_k, 60) if rerank_active else (args.vlm_top_k if vlm_active else 3)
@@ -3205,6 +3235,7 @@ def main() -> None:
                             task, frames, scored_rows,
                             threshold=args.threshold, source=source_name,
                             max_keep=phase_a_keep,
+                            engine=args.engine,
                         )
                         entry["feedback_excluded"] = feedback_excluded
                         if parsed_notes.get("amateur_or_non_studio"):
@@ -3290,6 +3321,23 @@ def main() -> None:
                                     trimmed = [hint_scored]
                             row_entry["candidates"] = trimmed
                             row_entry["best"] = trimmed[0] if trimmed else None
+                            if args.engine == "v14" and trimmed:
+                                from lib.v14_calibrated_scorer import apply_v14_scoring_and_guardrails
+                                apply_v14_scoring_and_guardrails(row_entry)
+                                row_entry["stage_text"] = STAGE_TEXT.get(row_entry["stage"], row_entry.get("stage_text", ""))
+                                row_entry["progress"] = STAGE_PROGRESS.get(row_entry["stage"], row_entry.get("progress", 0))
+                            elif trimmed and isinstance(row_entry.get("auto"), dict) and row_entry["auto"].get("auto_scene_match"):
+                                # 同步 Phase B 重排后的 best 与 auto，防止 TW-0011 类 best/auto 错位
+                                new_best = trimmed[0]
+                                if new_best.get("scene_id") != row_entry["auto"].get("scene_id"):
+                                    row_entry["auto"]["auto_scene_match"] = False
+                                    row_entry["auto"]["scene_id"] = new_best.get("scene_id")
+                                    row_entry["auto"]["title"] = new_best.get("title")
+                                    row_entry["auto"]["reason"] = "rerank_top1_changed_needs_review"
+                                    row_entry["stage"] = "needs_review"
+                                    row_entry["decision"] = "needs_review"
+                                    row_entry["stage_text"] = STAGE_TEXT["needs_review"]
+                                    row_entry["progress"] = STAGE_PROGRESS["needs_review"]
                             row_entry["updated_at_utc"] = utc_now()
                         if len(vlm_pending) <= 25 or r_idx % 5 == 0 or r_idx == len(vlm_pending):
                             persist(status="running")

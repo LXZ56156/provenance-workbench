@@ -36,13 +36,35 @@ def get_loftr_matcher(device_str: str = "cuda"):
 
 
 def mask_watermark_regions(h: int, w: int) -> np.ndarray:
-    """Create mask that suppresses watermark hotspots (bottom-right and top-right)."""
+    """Create mask that suppresses all four corner watermark hotspots."""
     mask = np.ones((h, w), dtype=np.uint8) * 255
     # 屏蔽右下角台标高发区 (高 > 0.82, 宽 > 0.72)
     mask[int(h * 0.82):, int(w * 0.72):] = 0
+    # 屏蔽左下角台标高发区 (高 > 0.82, 宽 < 0.28)
+    mask[int(h * 0.82):, :int(w * 0.28)] = 0
     # 屏蔽右上角台标高发区 (高 < 0.18, 宽 > 0.75)
     mask[:int(h * 0.18), int(w * 0.75):] = 0
+    # 屏蔽左上角台标高发区 (高 < 0.16, 宽 < 0.25)
+    mask[:int(h * 0.16), :int(w * 0.25)] = 0
     return mask
+
+
+def filter_watermark_keypoints(
+    pts0: np.ndarray,
+    pts1: np.ndarray,
+    mask0: np.ndarray,
+    mask1: np.ndarray,
+) -> np.ndarray:
+    """返回两端关键点均不在四角水印掩码区内的布尔掩码（RANSAC 前硬过滤）。"""
+    if len(pts0) == 0:
+        return np.zeros((0,), dtype=bool)
+    h0, w0 = mask0.shape[:2]
+    h1, w1 = mask1.shape[:2]
+    x0 = np.clip(np.round(pts0[:, 0]).astype(int), 0, w0 - 1)
+    y0 = np.clip(np.round(pts0[:, 1]).astype(int), 0, h0 - 1)
+    x1 = np.clip(np.round(pts1[:, 0]).astype(int), 0, w1 - 1)
+    y1 = np.clip(np.round(pts1[:, 1]).astype(int), 0, h1 - 1)
+    return (mask0[y0, x0] > 0) & (mask1[y1, x1] > 0)
 
 
 def compute_deep_matcher_inliers(
@@ -115,11 +137,16 @@ def compute_deep_matcher_inliers(
 
         pts0 = kpts0_np[valid]
         pts1 = kpts1_np[valid]
+        keep_wm = filter_watermark_keypoints(pts0, pts1, mask1, mask2)
+        if np.sum(keep_wm) < 4:
+            return 0, 0.0
+        pts0 = pts0[keep_wm]
+        pts1 = pts1[keep_wm]
 
         # RANSAC 单应矩阵验真 (阈值 3.5 像素)
         _, inlier_mask = cv2.findHomography(pts0, pts1, cv2.RANSAC, 3.5)
         inlier_count = int(np.sum(inlier_mask)) if inlier_mask is not None else 0
-        mean_conf = float(np.mean(conf_np[valid])) if inlier_count > 0 else 0.0
+        mean_conf = float(np.mean(conf_np[valid][keep_wm])) if inlier_count > 0 else 0.0
 
         return inlier_count, mean_conf
     except Exception:

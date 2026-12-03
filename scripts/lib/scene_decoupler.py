@@ -194,9 +194,9 @@ def decoupled_geometry_match(
         "studio_set_trap_risk": False,
     }
     try:
-        from .lightglue_matcher import get_loftr_matcher, mask_watermark_regions
+        from .lightglue_matcher import filter_watermark_keypoints, get_loftr_matcher, mask_watermark_regions
     except ImportError:
-        from lightglue_matcher import get_loftr_matcher, mask_watermark_regions  # type: ignore
+        from lightglue_matcher import filter_watermark_keypoints, get_loftr_matcher, mask_watermark_regions  # type: ignore
 
     img1 = cv2.imread(p1, cv2.IMREAD_GRAYSCALE)
     img2 = cv2.imread(p2, cv2.IMREAD_GRAYSCALE)
@@ -240,6 +240,12 @@ def decoupled_geometry_match(
             return bounded_dict_put(_LOFTR_PAIR_CACHE, ckey, dict(empty), max_entries=128)
         pts0 = k0.cpu().numpy()[valid]
         pts1 = k1.cpu().numpy()[valid]
+        keep_wm = filter_watermark_keypoints(pts0, pts1, wm1, wm2)
+        if np.sum(keep_wm) < 4:
+            return bounded_dict_put(_LOFTR_PAIR_CACHE, ckey, dict(empty), max_entries=128)
+        pts0 = pts0[keep_wm]
+        pts1 = pts1[keep_wm]
+        conf_kept = conf_np[valid][keep_wm]
         _, inlier_mask = cv2.findHomography(pts0, pts1, cv2.RANSAC, 3.5)
         if inlier_mask is None:
             return bounded_dict_put(_LOFTR_PAIR_CACHE, ckey, dict(empty), max_entries=128)
@@ -250,7 +256,7 @@ def decoupled_geometry_match(
 
         in_pts0 = pts0[inl_bool]
         in_pts1 = pts1[inl_bool]
-        mean_conf = float(np.mean(conf_np[valid][inl_bool]))
+        mean_conf = float(np.mean(conf_kept[inl_bool]))
 
         # 映射回原图坐标，判定每个内点属于前景人物还是背景墙面
         m1 = get_person_masks(p1)
