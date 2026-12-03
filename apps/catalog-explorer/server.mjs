@@ -635,10 +635,20 @@ function queryUncatalogedDriveFiles(rawQuery, limit = 16) {
       WHERE ${clauses.join(' AND ')}
       ORDER BY CASE WHEN lower(cf.name) LIKE '%mike%' OR lower(cf.name) LIKE '%manyvids%' THEN 0 ELSE 1 END, cf.size DESC
       LIMIT ?
-    `).all(...params, limit * 3);
+    `).all(...params, limit * 5);
+    const normTitle = (s) => String(s || '').toLowerCase().replace(/[’'`]/g, "'").replace(/[^a-z0-9]+/g, ' ').trim();
     const seen = new Set();
     const out = [];
     for (const r of rows) {
+      const parts = String(r.name || '').split('-');
+      if (parts.length >= 2) {
+        const stGuess = parts[0].toLowerCase().replace(/[^a-z0-9]+/g, '');
+        const tNorm = normTitle(parts[1]);
+        if (stGuess && tNorm) {
+          const matched = db.prepare(`SELECT id, title FROM scenes WHERE lower(replace(studio_id, ' ', '')) = ? AND lower(replace(replace(title, '’', ''''), '`', '''')) = lower(?) LIMIT 1`).get(stGuess, parts[1].replace(/[’`]/g, "'"));
+          if (matched) continue;
+        }
+      }
       const key = `${r.name}|${r.size}`;
       if (seen.has(key)) continue;
       seen.add(key);
