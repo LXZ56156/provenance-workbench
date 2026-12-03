@@ -1,6 +1,6 @@
 # Provenance Workbench V14 架构蓝图：跨时刻同场次重识别（Cross-Moment Scene ReID）与合集精准分段方案
 
-> **版本状态**：设计定稿（待分阶段实施） | **制定日期**：2026-12-03 | **适用项目**：`D:\projects\PikPak` (`provenance-workbench`)  
+> **版本状态**：Phase 1–3 代码、Stage 0 全量底库与 8793 双档热切换已就绪（待堵住 1 处后置晋升漏洞后启动 277 项全量回归） | **更新日期**：2026-12-03 | **适用项目**：`D:\projects\PikPak` (`provenance-workbench`)  
 > **核心策略**：**时间充裕、严守桌面显存余量（峰值 VRAM ≤ 5.8 GB，留出 2.2+ GB 给 Windows 桌面）、以时间换极限准确率、全维度解耦应对“视频中间段 ↔ 精选封面/标志图”匹配难题。**
 
 ---
@@ -172,4 +172,41 @@
 - [x] **P3-T1**：在 `.venv-vision` 安装 `transnetv2-pytorch`，实现 `scripts/lib/v14_segmenter.py` 并在 `scripts/twitter-segment-match.py` 接入 `--segmenter legacy|v14` 灰度开关，落地“TransNetV2 切变 → 6 维图聚类 → 质量代表帧 → 匹配后验回修”。
 - [x] **P3-T2**：新增 `scripts/lib/v14_vlm_court.py` 并升级 `scripts/lib/local_vlm_server.py`（`VLM_PROFILE=v14`）：强制 ≤ 5.5–5.8 GB VRAM（支持 `Qwen3-VL-4B Q8_0` + `Qwen3-VL-8B/Qwen3.5-9B IQ4_XS`，`-ngl 99 -fa on -c 8192 --cache-type-k q8_0 --cache-type-v q8_0 --reasoning off`），实现 4×2 证据拼图（1280×960）、5 维 Checklist（纹身冲突一票否决）、Pairwise 淘汰与开放集反事实审讯。
 - [x] **P3-T3**：双端同步接入 `state/runtime-profile.json` 的 `v14_desktop_safe` 预设（`runtime_profile.py` + `runtime-profile.mjs`）与 8793 任务监视器兼容（待 Stage 0 建库完成后跑通 277 项全量回归与 E2E 门禁）。
-- **Phase 3 验收门槛**：21 个合集全量正确识别分段（`Boundary F1 ≥ 0.85`，`segs: 0` 清零）；全量运行期间 `pynvml` 采样峰值 VRAM **≤ 5.8 GB**，桌面零卡顿；`needs_review` 显著收敛且 Auto-Accept Precision ≥ 98%。
+- **Phase 3 验收门槛**：21 个合集全量正确识别分段（`Boundary F1 ≥ 0.85`，`segs: 0` 清零）；全量运行期间 `pynvml` 采样峰值 VRAM **≤ 5.8 GB**（桌面档），桌面零卡顿；`needs_review` 显著收敛且 Auto-Accept Precision ≥ 98%。
+
+---
+
+## 7. 2026-12-03 实盘落地现状与新对话交接清单
+
+### 7.1 已完成资产与基线快照（均已合入 `main`，0 云盘写入）
+1. **核心代码与提交记录**：
+   - `bc428e1`（Phase 1）：`scripts/eval_v14_benchmark.py`、`scripts/lib/v14_calibrated_scorer.py`、`data/eval/compilations_gt.json`、`tests/test_v14_phase1.py`；四角水印硬过滤 + `loftr_auto` 低脸护栏 + `--engine v13|v14` 灰度开关。离线 5 折 OOF 黄金集：**Auto-Accept Precision 71.43% → 100.00%（误判 4 → 0）**、**Recall@1 85.00% → 90.00%**。
+   - `4d42745` / `487f6e0` / `8ac15c1` / `a9449bc` / `fe359b1`（Phase 2 + Stage 0 + 显存优化）：`scripts/build_v14_index.py`、`scripts/lib/v14_retrieval_engine.py`、`tests/test_v14_phase2.py`；DINOv3-L 改用 RTX 4060 原生 `torch.bfloat16` 根治 FP16 NaN；多路 FAISS + LMDB 缓存接入 `--engine v14`；抠图/DINOv3/SigLIP2 串行即用即卸，跳过旧版高内存 CPU SIFT。
+   - `4984888` / `5dd7ef3` / `44d8e4d` / `12ddc68`（Phase 3 + 8793 双档热切换）：`scripts/lib/v14_segmenter.py`（`--segmenter legacy|v14`）、`scripts/lib/v14_vlm_court.py`、`scripts/lib/local_vlm_server.py`、`scripts/lib/runtime_profile.py`、`scripts/lib/runtime-profile.mjs`、`apps/task-monitor/public/{index.html,app.js}`、`tests/test_v14_phase3.py`。
+2. **Stage 0 全量底库（`data/visual/v14/`，100% 完好、零 NaN）**：
+   - `dinov3_bg.faiss` / `.fp16.npy` / `_meta.json`：42,571 × 1024（`vit_large_patch16_dinov3.lvd1689m`, BF16, 0 NaN, 峰值 1,161.7 MB）
+   - `studio_bg_idf.json`：6,628 个有图场次，检出 **4,754 个固定共享摄影棚**（自动施加 80% 权重衰减）
+   - `siglip2_outfit.faiss` / `.fp16.npy` / `_meta.json`：42,571 × 1152（0 NaN, 峰值 2,508.7 MB）
+   - `siglip2_text.faiss` / `.fp16.npy` / `_meta.json`：24,328 × 1152（0 NaN，打通 17,683 场无图 EvilAngel 跨模态召回）
+   - `aliked_cache/` LMDB：41,967 张预提取 ALIKED 稀疏关键点（峰值 1,581.0 MB）
+   - `calibrated_scorer.json`：5 折 GroupKFold 校准融合权重
+3. **本机 VLM 模型资产与 8793 双档热切换（已实盘验真）**：
+   - `D:\models\vlm\qwen3-vl-4b-abliterated\` 已下载 `Qwen3-VL-4B-Instruct-Unredacted-MAX.Q8_0.gguf` + `mmproj-q8_0.gguf`（432.9 MB）+ `mmproj-f16.gguf`。
+   - 8793 工具栏已移除旧 3 档，保留双档一键热切换（当前激活 `v14_desktop_safe`）：
+     - **`桌面安全 4B (≤5.8GB)`** (`v14_desktop_safe`)：`Qwen3-VL-4B Q8_0 + mmproj-q8_0`，`-ngl 99 -c 4096 --reasoning off --reasoning-budget 0`，实测全机显存 **5,738 / 8,188 MiB（空闲 2,219 MiB）**。
+     - **`闲置满载 35B`** (`v14_idle_max`)：本机已有 `D:\models\vlm\qwen3.6-35b-a3b-heretic`（35B-A3B Q4_K_M），`-c 8192 --reasoning on --reasoning-budget 256`，MoE 专家层走 32 GB RAM，Attention/mmproj 满载 ~7.0–7.5 GB VRAM，以时间换极限精度。
+4. **环境与测试基线**：
+   - `.venv-vision` 已零冲突安装 `faiss-cpu 1.16.0`、`lmdb 3.0.0`、`lightglue`、`romatch 0.1.2`、`transnetv2-pytorch 1.0.5`。
+   - 批处理 `runs/audit-wave3-b1-20261202` 安全暂停状态保持不变；Python（144+）与 Node（573/573）回归测试全绿。
+
+### 7.2 新对话下一步执行顺序（必读）
+1. **【首步 5 分钟修复】堵住 `twitter-match-batch.py` 尾部旧版后置晋升漏洞**：
+   - `runs/v14-smoke-eval` 4 样本实盘冒烟发现：`TW-0155` / `TW-0177` / `TW-0249` 在 Phase A 已被 V14 护栏拦截为 `needs_review`，但批处理末尾的旧版后置晋升逻辑（`loftr_geometric_inliers_promoted` / `high_confidence_promoted`）绕过了 V14 护栏将其二次强提为 `auto_accept`。
+   - **修复动作**：在 `scripts/twitter-match-batch.py` 搜索 `loftr_geometric_inliers_promoted` 与 `high_confidence_promoted`，当 `args.engine == "v14"` 时禁用旧版后置晋升（严格以 V14 校准融合器 + 刚性护栏 + VLM 法庭裁决为准），并补单元测试验真。
+2. **【第二步】接入 `v14_vlm_court.py` 到 `vlm_judge_client.py` 与 `v14_segmenter.py` 到 `twitter-segment-match.py` 主干调用**：
+   - 让 `VLM_PROFILE=v14` 真正走 4×2 证据拼图 + 5 维 Checklist + Pairwise + 反事实审讯；
+   - 让 `--segmenter v14` 真正驱动 TransNetV2 切变 + 6 维图聚类 + 匹配后验回修，攻克 9/10 `segs: 0` 合集。
+3. **【第三步】277 项全量 V14 回归与最终 E2E 门禁**：
+   - 先跑独立目录全量 V14 回归（`--engine v14 --out-dir runs/v14-full-eval`），再用 `scripts/eval_v14_benchmark.py --results runs/v14-full-eval/results.json` 验收全量指标达标后，再原子发布至 `runs/twitter-match-current/results.json`。
+   - 最终跑通全量 `node --test tests/*.test.mjs` 与 `.\.venv-vision\Scripts\python.exe -m pytest tests/ -q`。
+

@@ -27,7 +27,7 @@
 
 | 方案文档 | 状态 | 核心能力与说明 |
 |---|---|---|
-| [Provenance Workbench V14 架构蓝图：跨时刻同场次重识别与合集精准分段方案](plans/v14-cross-moment-scene-reid-blueprint.md) | 📋 设计定稿（待 Phase 1–3 推进） | 严守桌面显存红线（≤ 5.8 GB VRAM）、以时间换极限准确率；6 路解耦 Cross-Moment Scene ReID（DINOv3-L/SigLIP2/SSCD/演员共现/影棚 IDF 降权/ALIKED+RoMa）、TransNetV2 合集两阶段分段、桌面友好 VLM 证据法庭与分阶段跟踪清单 |
+| [Provenance Workbench V14 架构蓝图：跨时刻同场次重识别与合集精准分段方案](plans/v14-cross-moment-scene-reid-blueprint.md) | 🚀 Phase 1–3 与 Stage 0 全量底库就绪（待 277 项全量回归） | 6 路解耦索引（`data/visual/v14/` 全量零 NaN）+ 4,754 固定影棚 IDF 降权 + ALIKED/TinyRoMa + TransNetV2 分段 + 5 折校准融合器与刚性护栏 + 8793 双档热切换（`桌面安全 4B ≤5.8GB` / `闲置满载 35B`） |
 | [Provenance Workbench (V13.2) 全方位深度体检与 Wave 1–3 整改闭环](plans/deep-audit-report-20261203.md) | ✅ 已合入 `main` (2026-12-03) | 四端 `POST /api/ui-prefs` CSRF 403 守卫、8791 FTS5 特殊字符转义与 LIKE 降级、8792 窄/中屏零右边界溢出、8790 横幅/侧栏口径统一与异步预热（62ms）、8791 零破图、8793 缓存/fd/续跑与实时进度修复、启动器默认 `--no-batch` 防双批跑冲突、共享 `gzip` 与动态端口 E2E 门禁（Node 573/573、Pytest 130/130） |
 | [Provenance Workbench V13.0 / V13.1 架构重构与性能优化总览](plans/v13-workbench-overhaul-summary.md) | ✅ 已合入 `main` (2026-12-02) | 0.62s 并行冷启动与零孤儿进程看门狗；8789 静态化 + Protocol v2 + 零 404 `innerHTML` 改写；8793 模块化 + 原生 `node:sqlite` + 五服务日志；8791 零变更跳过重建 + 8792 异步同步；8790 `gzip+ETag/304`（58ms 热响应）+ 全量 POST CSRF 守卫；安全磁盘 GC 工具与真实 Edge CDP 门禁 |
 | [任务与资源监视工作台设计 (8793)](plans/task-monitor-workbench.md) | ✅ 已完成并由 V13 模块化 (2026-12-02) | 8793 独立遥测/档位/日志/待办工作台，V13 已前后端分离至 `apps/task-monitor/` |
