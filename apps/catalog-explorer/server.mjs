@@ -645,8 +645,8 @@ function queryUncatalogedDriveFiles(rawQuery, limit = 16) {
         const stGuess = parts[0].toLowerCase().replace(/[^a-z0-9]+/g, '');
         const tNorm = normTitle(parts[1]);
         if (stGuess && tNorm) {
-          const matched = db.prepare(`SELECT id, title FROM scenes WHERE lower(replace(studio_id, ' ', '')) = ? AND lower(replace(replace(title, '’', ''''), '`', '''')) = lower(?) LIMIT 1`).get(stGuess, parts[1].replace(/[’`]/g, "'"));
-          if (matched) continue;
+          const studioScenes = db.prepare('SELECT id, title FROM scenes WHERE lower(studio_id) = ?').all(stGuess);
+          if (studioScenes.some((s) => normTitle(s.title) === tNorm)) continue;
         }
       }
       const key = `${r.name}|${r.size}`;
