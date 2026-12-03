@@ -3254,15 +3254,28 @@ def main() -> None:
                         persist_state(status="running")
                         if args.engine == "v14":
                             try:
-                                from lib.v14_retrieval_engine import query_cast_cooccurrence
+                                from lib.v14_retrieval_engine import query_cast_cooccurrence, recall_v14_faiss_candidates
                                 actor_hints_v14 = load_performer_hints(ROOT, str(task_id))
+                                detected_v14 = [w for w in watermarks if not w.startswith("isolate:")]
+                                seen_ids = {r.get("scene_id") for r in rows}
+                                # 1) V14 多路 FAISS + 图文跨模态 + 影棚 IDF 召回（若索引已建好）
+                                faiss_hits = recall_v14_faiss_candidates(
+                                    frames,
+                                    actor_hints=actor_hints_v14,
+                                    detected_studios=detected_v14,
+                                    top_n=40,
+                                )
+                                for fh in faiss_hits:
+                                    if fh.get("scene_id") not in seen_ids:
+                                        rows.append(fh)
+                                        seen_ids.add(fh["scene_id"])
+                                # 2) 演员共现直查兜底（覆盖无图 EvilAngel 场次）
                                 if actor_hints_v14:
                                     co_hits = query_cast_cooccurrence(
                                         actor_hints_v14,
-                                        studio_filter=[w for w in watermarks if not w.startswith("isolate:")],
+                                        studio_filter=detected_v14,
                                         limit=20,
                                     )
-                                    seen_ids = {r.get("scene_id") for r in rows}
                                     for ch in co_hits:
                                         if ch.get("scene_id") not in seen_ids:
                                             rows.append(ch)

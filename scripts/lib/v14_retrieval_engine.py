@@ -494,7 +494,7 @@ def verify_pair_aliked_lightglue(
         "method": "aliked_lightglue_magsac",
     }
     f1 = extract_aliked_features(img1_path, max_side=max_side)
-    f2 = cached_feat2 or extract_aliked_features(img2_path, max_side=max_side)
+    f2 = cached_feat2 or load_aliked_from_lmdb(img2_path) or extract_aliked_features(img2_path, max_side=max_side)
     if not f1 or not f2 or len(f1["keypoints"]) < 4 or len(f2["keypoints"]) < 4:
         return empty
 
@@ -659,10 +659,193 @@ def fuse_rrf_rankings(
     ]
 
 
+_ALIKED_LMDB_ENV = None
+_FAISS_INDEX_CACHE: dict[str, tuple[Any, list[dict[str, Any]]]] = {}
+
+
+def load_aliked_from_lmdb(preview_path: str | Path, *, index_dir: Path | None = None) -> dict[str, Any] | None:
+    """从 data/visual/v14/aliked_cache 只读查询预提取的 ALIKED 关键点缓存。"""
+    global _ALIKED_LMDB_ENV
+    import io
+    import lmdb
+
+    cache_dir = (index_dir or V14_INDEX_DIR) / "aliked_cache"
+    if not (cache_dir / "data.mdb").exists():
+        return None
+    try:
+        if _ALIKED_LMDB_ENV is None:
+            _ALIKED_LMDB_ENV = lmdb.open(str(cache_dir), readonly=True, lock=False, readahead=False)
+        raw_str = str(preview_path).replace("\\", "/")
+        rel_str = raw_str
+        root_str = str(ROOT).replace("\\", "/").rstrip("/") + "/"
+        if raw_str.lower().startswith(root_str.lower()):
+            rel_str = raw_str[len(root_str):]
+        with _ALIKED_LMDB_ENV.begin(write=False) as txn:
+            blob = txn.get(rel_str.encode("utf-8")) or txn.get(str(preview_path).encode("utf-8"))
+        if not blob:
+            return None
+        with np.load(io.BytesIO(blob)) as npz:
+            return {
+                "keypoints": npz["keypoints"],
+                "descriptors": npz["descriptors"],
+                "scores": npz["scores"],
+                "image_size": tuple(int(x) for x in npz["image_size"]),
+                "orig_size": tuple(int(x) for x in npz["orig_size"]),
+            }
+    except Exception:
+        return None
+
+
+def _load_faiss_channel(stem: str, index_dir: Path | None = None) -> tuple[Any, list[dict[str, Any]]] | None:
+    import faiss
+
+    base = index_dir or V14_INDEX_DIR
+    key = f"{base}:{stem}"
+    if key in _FAISS_INDEX_CACHE:
+        return _FAISS_INDEX_CACHE[key]
+    idx_p = base / f"{stem}.faiss"
+    meta_p = base / f"{stem}_meta.json"
+    if not (idx_p.exists() and meta_p.exists()):
+        return None
+    try:
+        idx = faiss.read_index(str(idx_p))
+        meta = json.loads(meta_p.read_text(encoding="utf-8"))
+        rows = meta.get("rows") or []
+        _FAISS_INDEX_CACHE[key] = (idx, rows)
+        return idx, rows
+    except Exception:
+        return None
+
+
+def recall_v14_faiss_candidates(
+    query_frames: Sequence[str | Path],
+    *,
+    actor_hints: Sequence[str] | None = None,
+    detected_studios: Sequence[str] | None = None,
+    index_dir: Path | None = None,
+    db_path: Path | None = None,
+    top_n: int = 40,
+) -> list[dict[str, Any]]:
+    """V14 Stage 2 完整多路解耦召回（纯背景 DINOv3+IDF / 服饰 SigLIP2 / 图文 SigLIP2 / 演员共现）。"""
+    base = index_dir or V14_INDEX_DIR
+    idf_map = load_studio_bg_idf(base)
+    ranked_lists: dict[str, list[tuple[str, float]]] = {}
+
+    bg_imgs: list[Image.Image] = []
+    fg_imgs: list[Image.Image] = []
+    for qf in list(query_frames)[:12]:
+        dec = make_decoupled_pil_images(qf)
+        if dec is not None:
+            bg_imgs.append(dec[1])
+            fg_imgs.append(dec[2])
+
+    # 路 1：去人纯背景 DINOv3 + 影棚 IDF 降权
+    dino_ch = _load_faiss_channel("dinov3_bg", base)
+    if dino_ch is not None and bg_imgs:
+        idx, rows = dino_ch
+        q_vecs = extract_dino_embeddings_batch(bg_imgs, batch_size=8)
+        sims, nbrs = idx.search(np.ascontiguousarray(q_vecs, dtype=np.float32), min(80, len(rows)))
+        best_by_sid: dict[str, float] = {}
+        for q_i in range(len(q_vecs)):
+            for sv, ni in zip(sims[q_i], nbrs[q_i]):
+                if ni < 0 or ni >= len(rows):
+                    continue
+                sid = str(rows[int(ni)]["scene_id"])
+                w_idf = float((idf_map.get(sid) or {}).get("idf_weight", 1.0))
+                eff = float(sv) * (0.4 + 0.6 * w_idf)
+                if eff > best_by_sid.get(sid, -1.0):
+                    best_by_sid[sid] = eff
+        ranked_lists["dinov3_bg"] = sorted(best_by_sid.items(), key=lambda kv: kv[1], reverse=True)[:80]
+
+    # 路 2 & 3：SigLIP2 前景服饰图-图 + 跨模态图-文（打通 17,683 场无图 EvilAngel）
+    outfit_ch = _load_faiss_channel("siglip2_outfit", base)
+    text_ch = _load_faiss_channel("siglip2_text", base)
+    if (outfit_ch is not None or text_ch is not None) and fg_imgs:
+        q_svecs = extract_siglip2_image_embeddings(fg_imgs, batch_size=8)
+        q_s32 = np.ascontiguousarray(q_svecs, dtype=np.float32)
+        if outfit_ch is not None:
+            idx, rows = outfit_ch
+            sims, nbrs = idx.search(q_s32, min(80, len(rows)))
+            best_o: dict[str, float] = {}
+            for q_i in range(len(q_s32)):
+                for sv, ni in zip(sims[q_i], nbrs[q_i]):
+                    if ni < 0 or ni >= len(rows):
+                        continue
+                    sid = str(rows[int(ni)]["scene_id"])
+                    if float(sv) > best_o.get(sid, -1.0):
+                        best_o[sid] = float(sv)
+            ranked_lists["siglip2_outfit"] = sorted(best_o.items(), key=lambda kv: kv[1], reverse=True)[:80]
+        if text_ch is not None:
+            idx, rows = text_ch
+            sims, nbrs = idx.search(q_s32, min(60, len(rows)))
+            best_t: dict[str, float] = {}
+            for q_i in range(len(q_s32)):
+                for sv, ni in zip(sims[q_i], nbrs[q_i]):
+                    if ni < 0 or ni >= len(rows):
+                        continue
+                    sid = str(rows[int(ni)]["scene_id"])
+                    if float(sv) > best_t.get(sid, -1.0):
+                        best_t[sid] = float(sv)
+            ranked_lists["siglip2_text"] = sorted(best_t.items(), key=lambda kv: kv[1], reverse=True)[:60]
+
+    # 路 4：演员/搭档共现查库路
+    if actor_hints:
+        co_hits = query_cast_cooccurrence(actor_hints, studio_filter=detected_studios, db_path=db_path, limit=40)
+        if co_hits:
+            ranked_lists["cast_cooccurrence"] = [(h["scene_id"], float(h["cast_score"])) for h in co_hits]
+
+    fused = fuse_rrf_rankings(
+        ranked_lists,
+        weights={"cast_cooccurrence": 1.6, "siglip2_outfit": 1.3, "dinov3_bg": 1.1, "siglip2_text": 0.9},
+        top_n=top_n,
+    )
+    if not fused:
+        return []
+
+    # 从 catalog.sqlite 回补标题、厂牌、URL 与预览图
+    db = db_path or CATALOG_DB_PATH
+    if not db.exists():
+        return fused
+    conn = sqlite3.connect(str(db))
+    conn.row_factory = sqlite3.Row
+    try:
+        sids = [r["scene_id"] for r in fused]
+        ph = ",".join("?" for _ in sids)
+        meta_by_sid = {
+            str(r["id"]): dict(r)
+            for r in conn.execute(f"SELECT id, studio_id, title, url, date FROM scenes WHERE id IN ({ph})", sids).fetchall()
+        }
+        prev_by_sid: dict[str, list[str]] = defaultdict(list)
+        for pr in conn.execute(
+            f"SELECT scene_id, path FROM previews WHERE scene_id IN ({ph}) AND status='ok' AND path IS NOT NULL", sids
+        ).fetchall():
+            prev_by_sid[str(pr["scene_id"])].append(str(pr["path"]))
+        enriched: list[dict[str, Any]] = []
+        for item in fused:
+            sid = item["scene_id"]
+            m = meta_by_sid.get(sid) or {}
+            enriched.append({
+                "scene_id": sid,
+                "studio": str(m.get("studio_id") or "").lower(),
+                "title": m.get("title") or sid,
+                "url": m.get("url") or "",
+                "date": m.get("date") or "",
+                "previews": prev_by_sid.get(sid, [])[:8],
+                "cast_kind": "v14_multimodal_rrf",
+                "reason": "v14_rrf:" + ",".join(sorted(item["v14_recall_channels"].keys())),
+                "v14_rrf_score": item["v14_rrf_score"],
+                "v14_recall_channels": item["v14_recall_channels"],
+            })
+        return enriched
+    finally:
+        conn.close()
+
+
 def unload_v14_models() -> None:
     """彻底释放 V14 Phase 2 所有 GPU 模型显存，确保下阶段（如 VLM 法庭）显存满余量。"""
     global _ALIKED_EXTRACTOR, _LIGHTGLUE_MATCHER, _ROMA_MODEL
     global _SIGLIP2_MODEL, _SIGLIP2_PROCESSOR, _DINO_MODEL, _DINO_TRANSFORM
+    global _ALIKED_LMDB_ENV
     _ALIKED_EXTRACTOR = None
     _LIGHTGLUE_MATCHER = None
     _ROMA_MODEL = None
@@ -670,6 +853,13 @@ def unload_v14_models() -> None:
     _SIGLIP2_PROCESSOR = None
     _DINO_MODEL = None
     _DINO_TRANSFORM = None
+    if _ALIKED_LMDB_ENV is not None:
+        try:
+            _ALIKED_LMDB_ENV.close()
+        except Exception:
+            pass
+        _ALIKED_LMDB_ENV = None
+    _FAISS_INDEX_CACHE.clear()
     gc.collect()
     try:
         import torch

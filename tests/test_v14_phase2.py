@@ -85,3 +85,33 @@ def test_fuse_rrf_rankings_combines_multimodal_channels():
     )
     assert fused[0]["scene_id"] == "sB"
     assert set(fused[0]["v14_recall_channels"].keys()) == {"dinov3_bg", "siglip2_outfit", "cast_cooccurrence"}
+
+
+def test_load_aliked_from_lmdb_roundtrip(tmp_path: Path):
+    import io
+    import lmdb
+    from lib import v14_retrieval_engine as eng
+
+    cache_dir = tmp_path / "aliked_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    env = lmdb.open(str(cache_dir), map_size=4 * 1024 * 1024)
+    buf = io.BytesIO()
+    np.savez_compressed(
+        buf,
+        keypoints=np.zeros((5, 2), dtype=np.float16),
+        descriptors=np.ones((5, 128), dtype=np.float16),
+        scores=np.ones((5,), dtype=np.float16),
+        image_size=np.asarray([640, 360], dtype=np.int32),
+        orig_size=np.asarray([1920, 1080], dtype=np.int32),
+    )
+    with env.begin(write=True) as txn:
+        txn.put(b"data/previews/demo/a.jpg", buf.getvalue())
+    env.close()
+
+    eng.unload_v14_models()
+    loaded = eng.load_aliked_from_lmdb("data/previews/demo/a.jpg", index_dir=tmp_path)
+    eng.unload_v14_models()
+    assert loaded is not None
+    assert loaded["keypoints"].shape == (5, 2)
+    assert loaded["image_size"] == (640, 360)
+    assert loaded["orig_size"] == (1920, 1080)
