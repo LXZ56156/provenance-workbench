@@ -52,7 +52,7 @@ PROFILE_PRESETS: dict[str, dict[str, Any]] = {
     },
     "v14_desktop_safe": {
         "name": "v14_desktop_safe",
-        "label": "V14 桌面安全高精度 (≤5.8GB VRAM)",
+        "label": "V14 桌面安全高精度 (4B · ≤5.8GB)",
         "max_threads": 4,
         "vlm_threads": 3,
         "cuda_mem_fraction": 0.70,
@@ -61,6 +61,19 @@ PROFILE_PRESETS: dict[str, dict[str, Any]] = {
         "vlm_cooldown_ms": 150,
         "phase_a_sleep_ms": 200,
         "segment_sleep_ms": 20,
+        "prio": -1,
+    },
+    "v14_idle_max": {
+        "name": "v14_idle_max",
+        "label": "V14 闲置满载终审 (35B-Heretic · 满载)",
+        "max_threads": 6,
+        "vlm_threads": 6,
+        "cuda_mem_fraction": 0.92,
+        "dense_ngl": 99,
+        "concurrency": 1,
+        "vlm_cooldown_ms": 0,
+        "phase_a_sleep_ms": 0,
+        "segment_sleep_ms": 0,
         "prio": -1,
     },
 }

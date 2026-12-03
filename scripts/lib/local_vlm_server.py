@@ -204,6 +204,55 @@ def stop_local_vlm_server() -> bool:
     return stopped
 
 
+def resolve_v14_runtime_policy(root: Path | None = None) -> dict[str, Any]:
+    """根据 state/runtime-profile.json 档位动态决定 V14 VLM 模型与显存上限策略。
+
+    - v14_idle_max（或 VLM_PROFILE=v14 且 idle）：放开显存满载运行 35B-A3B-Heretic Q4_K_M，以时间换极限精度；
+    - v14_desktop_safe / desktop / low：严守 ≤ 5.8 GB 红线，锁定 Qwen3-VL-4B Q8_0 + mmproj-q8_0（实测 5.60 GB）。
+    """
+    try:
+        from .runtime_profile import read_runtime_profile
+    except ImportError:
+        from runtime_profile import read_runtime_profile  # type: ignore
+
+    prof_doc = read_runtime_profile(root or ROOT)
+    prof_name = str(os.environ.get("PIKPAK_RUNTIME_PROFILE") or prof_doc.get("profile") or "desktop").strip().lower()
+    vlm_profile = (os.environ.get("VLM_PROFILE") or "v13").strip().lower()
+
+    if prof_name == "v14_idle_max" or (vlm_profile == "v14" and prof_name == "idle"):
+        return {
+            "profile": prof_name,
+            "mode": "v14_idle_max",
+            "tier": "precision_max",
+            "prefer_model": "qwen3.6-35b-a3b-heretic",
+            "ctx_size": 8192,
+            "reasoning_flag": "on",
+            "reasoning_budget": 256,
+            "vram_cap_gb": 7.5,
+        }
+    if prof_name == "v14_desktop_safe" or vlm_profile == "v14":
+        return {
+            "profile": prof_name,
+            "mode": "v14_desktop_safe",
+            "tier": "standard",
+            "prefer_model": "qwen3-vl-4b-abliterated",
+            "ctx_size": 4096,
+            "reasoning_flag": "off",
+            "reasoning_budget": 0,
+            "vram_cap_gb": 5.8,
+        }
+    return {
+        "profile": prof_name,
+        "mode": "v13_legacy",
+        "tier": None,
+        "prefer_model": None,
+        "ctx_size": None,
+        "reasoning_flag": None,
+        "reasoning_budget": None,
+        "vram_cap_gb": None,
+    }
+
+
 def ensure_local_vlm_server(
     *,
     host: str = "127.0.0.1",
@@ -214,12 +263,23 @@ def ensure_local_vlm_server(
     tier: str | None = None,
     reasoning_budget: int | None = None,
 ) -> dict[str, Any] | None:
-    """确保本地 llama-server 已就绪；支持 standard (9B) 与 precision_max (35B-Heretic) 自动切换。"""
+    """确保本地 llama-server 已就绪；支持按 runtime-profile 档位热切换 4B (桌面 ≤5.8GB) 与 35B-Heretic (闲置满载)。"""
     base_url = f"http://{host}:{port}"
-    resolved_tier = (tier or os.environ.get("LOCAL_VLM_TIER") or "standard").strip().lower()
+    policy = resolve_v14_runtime_policy(ROOT)
+    resolved_tier = (tier or os.environ.get("LOCAL_VLM_TIER") or policy["tier"] or "standard").strip().lower()
     if ctx_size is None:
-        ctx_size = 16384 if resolved_tier == "precision_max" else 8192
-    assets = discover_local_vlm_assets(tier=resolved_tier)
+        if policy["ctx_size"] is not None:
+            ctx_size = int(policy["ctx_size"])
+        else:
+            ctx_size = 16384 if resolved_tier == "precision_max" else 8192
+    old_prefer = os.environ.get("LOCAL_VLM_MODEL")
+    try:
+        if not old_prefer and policy["prefer_model"]:
+            os.environ["LOCAL_VLM_MODEL"] = str(policy["prefer_model"])
+        assets = discover_local_vlm_assets(tier=resolved_tier)
+    finally:
+        if not old_prefer and policy["prefer_model"]:
+            os.environ.pop("LOCAL_VLM_MODEL", None)
     if assets is None:
         return None
 
@@ -239,9 +299,9 @@ def ensure_local_vlm_server(
     except Exception:
         pass
     vlm_profile = (os.environ.get("VLM_PROFILE") or "v13").strip().lower()
-    is_v14_profile = vlm_profile == "v14"
-    if is_v14_profile and ctx_size > 4096 and not os.environ.get("LOCAL_VLM_CTX_SIZE"):
-        # V14 4x2 法医拼图 + 5 维 JSON 实际仅需 ~1500-2000 tokens；4096 严守全机显存 ≤ 5.8 GB
+    is_v14_profile = (vlm_profile == "v14") or (policy["mode"] in ("v14_desktop_safe", "v14_idle_max"))
+    if policy["mode"] == "v14_desktop_safe" and ctx_size > 4096 and not os.environ.get("LOCAL_VLM_CTX_SIZE"):
+        # V14 桌面安全档：4x2 法医拼图 + 5 维 JSON 仅需 ~1500-2000 tokens；4096 严守全机显存 ≤ 5.8 GB
         ctx_size = 4096
     size_gb = float(assets.get("size_gb") or _model_size_gb(assets["model"]))
     env_ncmoe = os.environ.get("LOCAL_VLM_N_CPU_MOE", "").strip()
@@ -280,9 +340,15 @@ def ensure_local_vlm_server(
     cache_ram_mib = str(int(os.environ.get("LOCAL_VLM_CACHE_RAM_MIB", "384")))
     prio = str(max(-1, min(3, int(os.environ.get("LOCAL_VLM_PRIO", "-1")))))
     threads = str(int(os.environ.get("LOCAL_VLM_THREADS", "2")))
-    default_budget = "0" if is_v14_profile else ("512" if resolved_tier == "precision_max" else "128")
+    if policy["reasoning_budget"] is not None:
+        default_budget = str(int(policy["reasoning_budget"]))
+    else:
+        default_budget = "512" if resolved_tier == "precision_max" else "128"
     eff_budget = str(int(reasoning_budget if reasoning_budget is not None else os.environ.get("LOCAL_VLM_REASONING_BUDGET", default_budget)))
-    eff_reasoning_flag = "off" if is_v14_profile else (os.environ.get("LOCAL_VLM_REASONING", "on").strip() or "on")
+    if policy["reasoning_flag"] is not None:
+        eff_reasoning_flag = str(policy["reasoning_flag"])
+    else:
+        eff_reasoning_flag = os.environ.get("LOCAL_VLM_REASONING", "on").strip() or "on"
 
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     for mode, val in attempts_moe:

@@ -155,10 +155,26 @@ def test_v14_vlm_court_collage_and_forensic_guardrails(tmp_path: Path):
 
 
 def test_v14_desktop_safe_runtime_profile(tmp_path: Path):
+    from lib.local_vlm_server import resolve_v14_runtime_policy
+
     assert "v14_desktop_safe" in PROFILE_PRESETS
+    assert "v14_idle_max" in PROFILE_PRESETS
     assert normalize_profile_name("v14_desktop_safe") == "v14_desktop_safe"
+    assert normalize_profile_name("v14_idle_max") == "v14_idle_max"
+
     write_runtime_profile("v14_desktop_safe", root=tmp_path)
     loaded = read_runtime_profile(root=tmp_path)
     assert loaded["profile"] == "v14_desktop_safe"
     assert loaded["effective"]["cuda_mem_fraction"] == 0.70
     assert loaded["effective"]["dense_ngl"] == 99
+    pol_desk = resolve_v14_runtime_policy(root=tmp_path)
+    assert pol_desk["prefer_model"] == "qwen3-vl-4b-abliterated"
+    assert pol_desk["ctx_size"] == 4096
+    assert pol_desk["vram_cap_gb"] == 5.8
+
+    write_runtime_profile("v14_idle_max", root=tmp_path)
+    pol_idle = resolve_v14_runtime_policy(root=tmp_path)
+    assert pol_idle["prefer_model"] == "qwen3.6-35b-a3b-heretic"
+    assert pol_idle["ctx_size"] == 8192
+    assert pol_idle["tier"] == "precision_max"
+    assert pol_idle["vram_cap_gb"] == 7.5
