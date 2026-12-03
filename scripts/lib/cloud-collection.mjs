@@ -64,3 +64,28 @@ export async function resolveCollectionFile(downloads, fileId, collection) {
   if (videos.length === 1) return videos[0];
   return null;
 }
+
+export async function resolveSingleVideoInFolder(downloads, folderId, minBytes = 50 * 1024 ** 2) {
+  if (!folderId) return null;
+  const queue = [{ id: folderId, depth: 0 }];
+  const videos = [];
+  while (queue.length) {
+    const current = queue.shift();
+    if (current.depth > 4) continue;
+    const files = await listCloudFolder(downloads, current.id);
+    for (const item of files) {
+      if (isCloudFolder(item)) {
+        queue.push({ id: item.id, depth: current.depth + 1 });
+        continue;
+      }
+      if (!/\.(?:mp4|m4v|mkv|avi|mov|wmv)$/i.test(item.name || '')) continue;
+      if ((Number(item.size) || 0) < minBytes) continue;
+      videos.push(item);
+    }
+  }
+  if (!videos.length) return null;
+  const nonSample = videos.filter((v) => !/(?:^|[._\-\s])(sample|trailer|preview)(?:[._\-\s]|$)/i.test(v.name || ''));
+  const pool = nonSample.length ? nonSample : videos;
+  pool.sort((a, b) => (Number(b.size) || 0) - (Number(a.size) || 0));
+  return pool[0];
+}

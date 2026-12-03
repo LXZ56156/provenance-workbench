@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { handlePikPakAuthRoutes, isAuthError, readCli } from '../../scripts/lib/pikpak-cli.mjs';
 import { searchScene, femaleActors, mapCollectionTarget, rankOptimalSource } from '../../scripts/lib/magnet-search.mjs';
 import { createDownloadsBackend, ensureDownloadFolder } from '../../scripts/lib/pikpak-downloads.mjs';
-import { resolveCollectionFile, isCloudFolder } from '../../scripts/lib/cloud-collection.mjs';
+import { resolveCollectionFile, resolveSingleVideoInFolder, isCloudFolder } from '../../scripts/lib/cloud-collection.mjs';
 import { buildArchiveName, parseName } from '../../scripts/lib/name-parse.mjs';
 import { renameWithRetry, unlinkWithRetry } from '../../scripts/lib/fs-atomic.mjs';
 import { startParentWatchdog } from '../../scripts/lib/process-watchdog.mjs';
@@ -627,7 +627,7 @@ async function sceneHandler(id) {
 
   let cloud = cloudByScene.get(id) || null;
   let task = loadCloudTask(id);
-  if (!cloud && task && task.status !== 'failed') {
+  if (!cloud && task && (task.status !== 'failed' || String(task.error_code || '').startsWith('FILE_TOO_SMALL:0'))) {
     try {
       task = await pollCloudTask(id, true);
       cloud = cloudByScene.get(id) || null;
@@ -1197,6 +1197,19 @@ async function finalizeCloudTask(row, raw) {
       file = targetRaw?.file || file;
     } catch { /* list metadata is enough */ }
     fileRaw = { file };
+  } else if (!collection && isCloudFolder(file)) {
+    let target = null;
+    try { target = await resolveSingleVideoInFolder(downloads, fileId); }
+    catch { target = null; }
+    if (target) {
+      fileId = target.id;
+      file = target;
+      try {
+        const targetRaw = await downloads.getRaw(fileId);
+        file = targetRaw?.file || file;
+      } catch { /* list metadata is enough */ }
+      fileRaw = { file };
+    }
   }
   const liveName = String(file?.name || raw?.file_name || row.file_name || '');
   const extension = path.extname(liveName) || '.mp4';
@@ -1404,6 +1417,12 @@ async function pollCloudTask(sceneId, force = false) {
         const size = Number(file?.size) || 0;
         if (size > 50 * 1024 ** 2) {
           return await finalizeCloudTask(row, { file_id: row.file_id, file_name: file.name });
+        }
+        if (isCloudFolder(file)) {
+          const inner = await resolveSingleVideoInFolder(downloads, row.file_id);
+          if (inner) {
+            return await finalizeCloudTask(row, { file_id: inner.id, file_name: inner.name });
+          }
         }
       } catch { /* file really not ready */ }
     }
