@@ -153,9 +153,45 @@ async function sampleWinProcessesAndIgpu() {
 
 export function resolveActivePipeline(root = ROOT) {
   const lock = readJson(path.join(root, 'runs', '.twitter-workbench-run.lock'), null);
-  const lockAlive = Boolean(lock?.pid && processAlive(Number(lock.pid)));
+  let lockAlive = Boolean(lock?.pid && processAlive(Number(lock.pid)));
+  let lockPid = lockAlive ? Number(lock.pid) : null;
   let runId = lockAlive && lock?.run_id ? String(lock.run_id) : null;
   let runState = runId ? readJson(path.join(root, 'runs', runId, 'run-state.json'), null) : null;
+
+  // 若无主控锁，优先扫描 runs/*/batch-state.json 中正在运行的独立批处理（如 v14-full-eval）
+  if (!lockAlive) {
+    const runsDir = path.join(root, 'runs');
+    if (fs.existsSync(runsDir)) {
+      const activeBatches = [];
+      for (const name of fs.readdirSync(runsDir)) {
+        const bsPath = path.join(runsDir, name, 'batch-state.json');
+        if (!fs.existsSync(bsPath)) continue;
+        try {
+          const stat = fs.statSync(bsPath);
+          const bsObj = readJson(bsPath, null);
+          if (bsObj && bsObj.status === 'running') {
+            activeBatches.push({ name, bsPath, bsObj, mtime: stat.mtimeMs });
+          }
+        } catch {}
+      }
+      activeBatches.sort((a, b) => b.mtime - a.mtime);
+      if (activeBatches[0]) {
+        const picked = activeBatches[0];
+        runId = String(picked.bsObj.run_id || picked.name);
+        lockAlive = true;
+        runState = readJson(path.join(root, 'runs', runId, 'run-state.json'), null) || {
+          run_id: runId,
+          status: picked.bsObj.status || 'running',
+          progress: picked.bsObj.progress ?? 0,
+          counts: picked.bsObj.counts || {},
+          cloud_writes: picked.bsObj.cloud_writes ?? 0,
+          started_at_utc: picked.bsObj.started_at_utc,
+          updated_at_utc: picked.bsObj.updated_at_utc,
+          stages: { match: { status: 'running' } },
+        };
+      }
+    }
+  }
 
   if (!runState) {
     const cur = readJson(path.join(root, 'runs', 'twitter-match-current', 'run-state.json'), null);
@@ -180,12 +216,16 @@ export function resolveActivePipeline(root = ROOT) {
       }
     }
   }
-  const batchState = readJson(path.join(root, 'runs', 'twitter-match-current', 'batch-state.json'), null);
-  const segProgress = runId ? readJson(path.join(root, 'runs', `${runId}-segments`, 'segments-progress.json'), null) : null;
+  const batchState = (runId && readJson(path.join(root, 'runs', runId, 'batch-state.json'), null))
+    || readJson(path.join(root, 'runs', 'twitter-match-current', 'batch-state.json'), null);
+  const segProgress = runId
+    ? (readJson(path.join(root, 'runs', `${runId}-segments`, 'segments-progress.json'), null)
+      || readJson(path.join(root, 'runs', runId, 'segments-progress.json'), null))
+    : null;
   const pauseFlagExists = Boolean(runId && fs.existsSync(path.join(root, 'runs', runId, 'pause.flag')));
   return {
     lock_alive: lockAlive,
-    lock_pid: lockAlive ? Number(lock.pid) : null,
+    lock_pid: lockPid,
     run_id: runId,
     pause_requested: pauseFlagExists,
     run_state: runState,
@@ -197,6 +237,7 @@ export function resolveActivePipeline(root = ROOT) {
 export function readLogTail(root = ROOT, runId = null, fileKey = 'match', tailLines = 120) {
   const safeKey = String(fileKey || 'match').trim().toLowerCase();
   const linesCount = Math.max(10, Math.min(400, Number(tailLines) || 120));
+  const safeRunId = (runId && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(runId) && !runId.includes('..')) ? runId : null;
   let target = null;
   const svcMatch = /^svc_(8789|8790|8791|8792|8793)$/.exec(safeKey);
   if (svcMatch) {
@@ -204,10 +245,19 @@ export function readLogTail(root = ROOT, runId = null, fileKey = 'match', tailLi
   } else if (safeKey === 'vlm') {
     target = path.join(root, 'runs', 'local-vlm-server.log');
   } else if (safeKey === 'batch') {
-    target = path.join(root, 'runs', 'twitter-match-current', 'batch.log');
-  } else if (runId && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(runId) && !runId.includes('..')) {
+    const runBatchLog = safeRunId ? path.join(root, 'runs', safeRunId, 'batch.log') : null;
+    target = (runBatchLog && fs.existsSync(runBatchLog))
+      ? runBatchLog
+      : path.join(root, 'runs', 'twitter-match-current', 'batch.log');
+  } else if (safeRunId) {
     const map = { run: 'run.log', frames: 'frames.log', match: 'match.log', segments: 'segments.log' };
-    if (map[safeKey]) target = path.join(root, 'runs', runId, map[safeKey]);
+    if (map[safeKey]) {
+      target = path.join(root, 'runs', safeRunId, map[safeKey]);
+      if (safeKey === 'match' && !fs.existsSync(target)) {
+        const fallbackBatch = path.join(root, 'runs', safeRunId, 'batch.log');
+        if (fs.existsSync(fallbackBatch)) target = fallbackBatch;
+      }
+    }
   }
   if (!target || !fs.existsSync(target)) {
     return { exists: false, file: target ? path.relative(root, target).replaceAll('\\', '/') : null, lines: [] };
