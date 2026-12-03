@@ -741,8 +741,14 @@ def recall_v14_faiss_candidates(
         if dec is not None:
             bg_imgs.append(dec[1])
             fg_imgs.append(dec[2])
+    # 抠图完成后立即释放 SegFormer/U2Net ONNX CUDA 显存，避免与后续 DINOv3/SigLIP2/ALIKED 叠加
+    try:
+        from .scene_decoupler import unload_segmenters
+        unload_segmenters()
+    except Exception:
+        pass
 
-    # 路 1：去人纯背景 DINOv3 + 影棚 IDF 降权
+    # 路 1：去人纯背景 DINOv3 + 影棚 IDF 降权（跑完立即释放 DINOv3 显存，杜绝与 SigLIP2/ALIKED 叠加）
     dino_ch = _load_faiss_channel("dinov3_bg", base)
     if dino_ch is not None and bg_imgs:
         idx, rows = dino_ch
@@ -759,8 +765,9 @@ def recall_v14_faiss_candidates(
                 if eff > best_by_sid.get(sid, -1.0):
                     best_by_sid[sid] = eff
         ranked_lists["dinov3_bg"] = sorted(best_by_sid.items(), key=lambda kv: kv[1], reverse=True)[:80]
+        _unload_dino_only()
 
-    # 路 2 & 3：SigLIP2 前景服饰图-图 + 跨模态图-文（打通 17,683 场无图 EvilAngel）
+    # 路 2 & 3：SigLIP2 前景服饰图-图 + 跨模态图-文（跑完立即释放 SigLIP2 显存）
     outfit_ch = _load_faiss_channel("siglip2_outfit", base)
     text_ch = _load_faiss_channel("siglip2_text", base)
     if (outfit_ch is not None or text_ch is not None) and fg_imgs:
@@ -790,6 +797,7 @@ def recall_v14_faiss_candidates(
                     if float(sv) > best_t.get(sid, -1.0):
                         best_t[sid] = float(sv)
             ranked_lists["siglip2_text"] = sorted(best_t.items(), key=lambda kv: kv[1], reverse=True)[:60]
+        _unload_siglip2_only()
 
     # 路 4：演员/搭档共现查库路
     if actor_hints:
@@ -842,6 +850,32 @@ def recall_v14_faiss_candidates(
         return enriched
     finally:
         conn.close()
+
+
+def _unload_dino_only() -> None:
+    global _DINO_MODEL, _DINO_TRANSFORM
+    _DINO_MODEL = None
+    _DINO_TRANSFORM = None
+    gc.collect()
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
+def _unload_siglip2_only() -> None:
+    global _SIGLIP2_MODEL, _SIGLIP2_PROCESSOR
+    _SIGLIP2_MODEL = None
+    _SIGLIP2_PROCESSOR = None
+    gc.collect()
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
 
 
 def unload_v14_models() -> None:

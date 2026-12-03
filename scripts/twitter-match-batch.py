@@ -1994,13 +1994,17 @@ def score_rows(frames: list[str], rows: list[dict],
                         bg_i = int(dec.get("bg_inliers") or 0)
                         fg_r = float(dec.get("fg_ratio") or 0.0)
                     else:
-                        # decoupled_geometry_match 已运行过 LoFTR，若未命中仅做轻量 SIFT 兜底，避免双倍重算 LoFTR
-                        inl = compute_ransac_inliers(
-                            f,
-                            p,
-                            allow_deep=(allow_deep and decoupled_geometry_match is None),
-                            max_side=loftr_max_side,
-                        )
+                        # V14 已有 ALIKED+LightGlue+MAGSAC 与 TinyRoMa，不再回退高内存 CPU SIFT
+                        if engine == "v14":
+                            inl = 0
+                        else:
+                            # decoupled_geometry_match 已运行过 LoFTR，若未命中仅做轻量 SIFT 兜底，避免双倍重算 LoFTR
+                            inl = compute_ransac_inliers(
+                                f,
+                                p,
+                                allow_deep=(allow_deep and decoupled_geometry_match is None),
+                                max_side=loftr_max_side,
+                            )
                         fg_i = 0
                         bg_i = 0
                         fg_r = 0.0
@@ -2807,7 +2811,7 @@ def main() -> None:
     runtime_prof = apply_runtime_profile_to_env(ROOT)
     eff_prof = runtime_prof.get("effective") or {}
     apply_process_limits(
-        max_ram_gb=18.0 if args.precision_max else 12.5,
+        max_ram_gb=18.0 if (args.precision_max or args.engine == "v14") else 12.5,
         max_threads=int(eff_prof.get("max_threads") or 3),
         below_normal=True,
     )
