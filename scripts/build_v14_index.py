@@ -174,7 +174,7 @@ def _load_existing_vectors(index_dir: Path, stem: str) -> tuple[dict[str, int], 
         return {}, None, []
 
 
-def stage_dinov3_bg(previews: list[dict[str, Any]], index_dir: Path, *, resume: bool, batch_size: int) -> dict[str, Any]:
+def stage_dinov3_bg(previews: list[dict[str, Any]], index_dir: Path, *, resume: bool, batch_size: int, checkpoint_every: int = 2000) -> dict[str, Any]:
     _reset_gpu_peak()
     t0 = time.time()
     existing_map, existing_arr, existing_rows = _load_existing_vectors(index_dir, "dinov3_bg") if resume else ({}, None, [])
@@ -183,6 +183,20 @@ def stage_dinov3_bg(previews: list[dict[str, Any]], index_dir: Path, *, resume: 
     _, _, backbone_name = get_dino_extractor("cuda")
     new_vecs: list[np.ndarray] = []
     new_rows: list[dict[str, Any]] = []
+    since_ckpt = 0
+
+    def _flush_ckpt() -> tuple[np.ndarray | None, list[dict[str, Any]]]:
+        nonlocal existing_arr, existing_rows, new_vecs, new_rows, since_ckpt
+        if not new_rows:
+            return existing_arr, existing_rows
+        merged_rows = list(existing_rows) + new_rows
+        merged_vecs = np.vstack([existing_arr] + new_vecs) if existing_arr is not None else np.vstack(new_vecs)
+        _save_faiss_and_meta(index_dir, "dinov3_bg", merged_vecs, merged_rows, extra_meta={"backbone": backbone_name})
+        existing_arr, existing_rows = merged_vecs, merged_rows
+        new_vecs, new_rows, since_ckpt = [], [], 0
+        return existing_arr, existing_rows
+
+    total_added = 0
     for i in range(0, len(todo), batch_size):
         chunk = todo[i : i + batch_size]
         bg_imgs = []
@@ -197,28 +211,22 @@ def stage_dinov3_bg(previews: list[dict[str, Any]], index_dir: Path, *, resume: 
             new_vecs.append(vecs)
             for r in valid_chunk:
                 new_rows.append({"scene_id": r["scene_id"], "studio": r["studio_id"], "path": r["path"]})
-        if (i // batch_size) % 20 == 0:
+            since_ckpt += len(valid_chunk)
+            total_added += len(valid_chunk)
+        if since_ckpt >= checkpoint_every:
+            _flush_ckpt()
+            print(f"[dinov3_bg] checkpoint saved at {len(existing_rows)}/{len(previews)} (peak VRAM: {_gpu_peak_mb()} MB)", flush=True)
+        elif (i // batch_size) % 20 == 0:
             print(f"[dinov3_bg] processed {min(i + batch_size, len(todo))}/{len(todo)} (peak VRAM: {_gpu_peak_mb()} MB)", flush=True)
 
-    all_rows = list(existing_rows) + new_rows
-    if existing_arr is not None and new_vecs:
-        all_vecs = np.vstack([existing_arr] + new_vecs)
-    elif new_vecs:
-        all_vecs = np.vstack(new_vecs)
-    elif existing_arr is not None:
-        all_vecs = existing_arr
-    else:
-        all_vecs = np.zeros((0, 1), dtype=np.float32)
-
-    if len(all_rows) > 0:
-        _save_faiss_and_meta(index_dir, "dinov3_bg", all_vecs, all_rows, extra_meta={"backbone": backbone_name})
+    _flush_ckpt()
     peak = _gpu_peak_mb()
     unload_v14_models()
     unload_segmenters()
-    return {"stage": "dinov3_bg", "backbone": backbone_name, "total": len(all_rows), "added": len(new_rows), "peak_vram_mb": peak, "elapsed_s": round(time.time() - t0, 2)}
+    return {"stage": "dinov3_bg", "backbone": backbone_name, "total": len(existing_rows), "added": total_added, "peak_vram_mb": peak, "elapsed_s": round(time.time() - t0, 2)}
 
 
-def stage_siglip2(previews: list[dict[str, Any]], scenes: list[dict[str, Any]], index_dir: Path, *, resume: bool, batch_size: int) -> dict[str, Any]:
+def stage_siglip2(previews: list[dict[str, Any]], scenes: list[dict[str, Any]], index_dir: Path, *, resume: bool, batch_size: int, checkpoint_every: int = 2000) -> dict[str, Any]:
     _reset_gpu_peak()
     t0 = time.time()
     # 1) 前景服饰图像向量
@@ -226,6 +234,19 @@ def stage_siglip2(previews: list[dict[str, Any]], scenes: list[dict[str, Any]], 
     todo = [r for r in previews if str(r["path"]) not in ex_map]
     new_vecs: list[np.ndarray] = []
     new_rows: list[dict[str, Any]] = []
+    since_ckpt = 0
+    total_added = 0
+
+    def _flush_outfit() -> None:
+        nonlocal ex_arr, ex_rows, new_vecs, new_rows, since_ckpt
+        if not new_rows:
+            return
+        merged_rows = list(ex_rows) + new_rows
+        merged_vecs = np.vstack([ex_arr] + new_vecs) if ex_arr is not None else np.vstack(new_vecs)
+        _save_faiss_and_meta(index_dir, "siglip2_outfit", merged_vecs, merged_rows, extra_meta={"model": "google/siglip2-so400m-patch14-384"})
+        ex_arr, ex_rows = merged_vecs, merged_rows
+        new_vecs, new_rows, since_ckpt = [], [], 0
+
     for i in range(0, len(todo), batch_size):
         chunk = todo[i : i + batch_size]
         fg_imgs = []
@@ -240,21 +261,15 @@ def stage_siglip2(previews: list[dict[str, Any]], scenes: list[dict[str, Any]], 
             new_vecs.append(vecs)
             for r in valid_chunk:
                 new_rows.append({"scene_id": r["scene_id"], "studio": r["studio_id"], "path": r["path"]})
-        if (i // batch_size) % 20 == 0:
+            since_ckpt += len(valid_chunk)
+            total_added += len(valid_chunk)
+        if since_ckpt >= checkpoint_every:
+            _flush_outfit()
+            print(f"[siglip2_outfit] checkpoint saved at {len(ex_rows)}/{len(previews)} (peak VRAM: {_gpu_peak_mb()} MB)", flush=True)
+        elif (i // batch_size) % 20 == 0:
             print(f"[siglip2_outfit] processed {min(i + batch_size, len(todo))}/{len(todo)} (peak VRAM: {_gpu_peak_mb()} MB)", flush=True)
 
-    all_rows = list(ex_rows) + new_rows
-    if ex_arr is not None and new_vecs:
-        all_vecs = np.vstack([ex_arr] + new_vecs)
-    elif new_vecs:
-        all_vecs = np.vstack(new_vecs)
-    elif ex_arr is not None:
-        all_vecs = ex_arr
-    else:
-        all_vecs = np.zeros((0, 1), dtype=np.float32)
-
-    if len(all_rows) > 0:
-        _save_faiss_and_meta(index_dir, "siglip2_outfit", all_vecs, all_rows, extra_meta={"model": "google/siglip2-so400m-patch14-384"})
+    _flush_outfit()
 
     # 2) 全库场次跨模态文本向量（打通 17,683 场无图 EvilAngel 召回）
     ex_tmap, ex_tarr, ex_trows = _load_existing_vectors(index_dir, "siglip2_text") if resume else ({}, None, [])
@@ -290,8 +305,8 @@ def stage_siglip2(previews: list[dict[str, Any]], scenes: list[dict[str, Any]], 
     unload_segmenters()
     return {
         "stage": "siglip2",
-        "outfit_total": len(all_rows),
-        "outfit_added": len(new_rows),
+        "outfit_total": len(ex_rows),
+        "outfit_added": total_added,
         "text_total": len(all_trows),
         "text_added": len(new_trows),
         "peak_vram_mb": peak,
