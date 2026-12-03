@@ -1395,7 +1395,8 @@ async function finalizeCloudTask(row, raw) {
 
 async function pollCloudTask(sceneId, force = false) {
   let row = loadCloudTask(sceneId);
-  if (!row || row.status === 'ready' || row.status === 'failed') return row;
+  const canRetryFolderZero = row?.status === 'failed' && String(row.error_code || '').startsWith('FILE_TOO_SMALL:0') && Boolean(row.file_id);
+  if (!row || row.status === 'ready' || (row.status === 'failed' && !canRetryFolderZero)) return row;
   const now = Date.now();
   const last = taskPollAt.get(row.task_id) || 0;
   if (!force && (now - last < TASK_POLL_INTERVAL)) return row;
