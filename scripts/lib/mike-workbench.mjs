@@ -783,7 +783,26 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
       if (relative.startsWith('..') || path.isAbsolute(relative) || !relative.endsWith('.json')) {
         return json(response, 403, { error: 'batch state outside project' });
       }
-      const value = readJson(file, null);
+      let value = readJson(file, null);
+      if ((!value || value.status !== 'running') && path.basename(path.dirname(path.dirname(file))) === 'runs') {
+        const runsDir = path.join(root, 'runs');
+        if (fs.existsSync(runsDir)) {
+          const active = [];
+          for (const name of fs.readdirSync(runsDir)) {
+            const candidate = path.join(runsDir, name, 'batch-state.json');
+            if (candidate === file || !fs.existsSync(candidate)) continue;
+            try {
+              const st = fs.statSync(candidate);
+              const obj = readJson(candidate, null);
+              if (obj && obj.status === 'running' && (Date.now() - st.mtimeMs) < 30 * 60 * 1000) {
+                active.push({ obj, mtime: st.mtimeMs });
+              }
+            } catch {}
+          }
+          active.sort((a, b) => b.mtime - a.mtime);
+          if (active[0]) value = active[0].obj;
+        }
+      }
       if (!value) return json(response, 200, {
         enabled: true, missing: true, status: 'starting', progress: 0,
         counts: { total: 0, queued: 0, running: 0, done: 0, auto_accept: 0,
