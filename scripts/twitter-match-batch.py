@@ -1484,13 +1484,15 @@ def confidence_tier(row: dict) -> str:
     return "low"
 
 
-def promote_high_confidence(results: dict) -> int:
+def promote_high_confidence(results: dict, *, engine: str = "v13") -> int:
     """Promote review rows whose direct multi-modal confidence is high.
 
     Only clean single-scene rows with high multi-modal confidence are promoted;
     tasks with user feedback or a compilation are left for review. Auto
     acceptance still never writes the cloud or an approval.
     """
+    if str(engine or "").strip().lower() == "v14":
+        return 0
     changed = 0
     for row in results.values():
         if (row.get("vlm") or {}).get("source") == "vlm_judge":
@@ -2816,6 +2818,8 @@ def main() -> None:
         below_normal=True,
     )
 
+    if args.engine == "v14":
+        os.environ.setdefault("VLM_PROFILE", "v14")
     if args.no_vlm or args.vlm_backend == "none":
         vlm_client = None
     else:
@@ -3557,12 +3561,13 @@ def main() -> None:
                             )
                             _hot_check_runtime(f"phase_c_35b:{tid}")
                         vlm_client.switch_tier("standard")
-        reclassified = reclassify_confidence(results_by_id)
-        if reclassified:
-            print(f"confidence reclassification: {reclassified} auto rows demoted", flush=True)
-        promoted = promote_high_confidence(results_by_id)
-        if promoted:
-            print(f"high-confidence promotion: {promoted} tasks", flush=True)
+        if args.engine != "v14":
+            reclassified = reclassify_confidence(results_by_id)
+            if reclassified:
+                print(f"confidence reclassification: {reclassified} auto rows demoted", flush=True)
+            promoted = promote_high_confidence(results_by_id, engine=args.engine)
+            if promoted:
+                print(f"high-confidence promotion: {promoted} tasks", flush=True)
         attractor_changed, attractor_count = suppress_attractors(results_by_id)
         if attractor_changed:
             print(f"attractor suppression: {attractor_changed} tasks, "

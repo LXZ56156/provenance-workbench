@@ -808,6 +808,106 @@ def build_segments(frames: list[dict], brands: list[str | None],
     return segments
 
 
+def build_segments_v14(task_id: str, task: dict, frames: list[dict], brands: list[str | None],
+                       names: list[set[str]], dino: list[np.ndarray | None],
+                       titles: list[set[str]] | None = None,
+                       sensitive: bool = False) -> list[dict]:
+    """V14 两阶段分段：可选 TransNetV2 镜头切变 + 6 维图聚类合并 + 质量/FPS 代表帧精选。"""
+    from lib.v14_segmenter import (
+        cluster_shots_v14,
+        detect_shots_transnetv2,
+        score_frame_quality_v14,
+        select_diverse_frames_fps,
+    )
+
+    if not frames:
+        return []
+
+    # 1. 若本地存在原视频文件（>20s），优先用 TransNetV2 切出原子镜头区间
+    shot_buckets: list[list[int]] = []
+    local_vp = None
+    for key in ("local_video_path", "video_path", "local_path"):
+        cand = task.get(key) or (task.get("metadata") or {}).get(key)
+        if cand and (ROOT / str(cand)).exists():
+            local_vp = ROOT / str(cand)
+            break
+    if local_vp is not None:
+        try:
+            tn_res = detect_shots_transnetv2(local_vp)
+            if tn_res.get("ok") and float(tn_res.get("duration_seconds") or 0.0) > 20.0 and tn_res.get("shots"):
+                for sh in tn_res["shots"]:
+                    s0, s1 = float(sh["start_seconds"]), float(sh["end_seconds"])
+                    bucket = [i for i, f in enumerate(frames) if s0 <= float(f.get("seconds", 0.0)) <= s1]
+                    if bucket:
+                        shot_buckets.append(bucket)
+        except Exception:
+            shot_buckets = []
+
+    if not shot_buckets:
+        shot_buckets = [[i] for i in range(len(frames))]
+
+    shots: list[dict] = []
+    for s_idx, idxs in enumerate(shot_buckets, 1):
+        embs = [dino[i] for i in idxs if i < len(dino) and dino[i] is not None]
+        bg_emb = None
+        if embs:
+            mean_e = np.mean(np.stack(embs, axis=0), axis=0)
+            norm = float(np.linalg.norm(mean_e))
+            if norm > 1e-8:
+                bg_emb = (mean_e / norm).astype(np.float32)
+        wm_list = [brands[i] for i in idxs if i < len(brands) and brands[i]]
+        wm = Counter(wm_list).most_common(1)[0][0] if wm_list else None
+        shots.append({
+            "shot_id": s_idx,
+            "start_seconds": float(frames[idxs[0]]["seconds"]),
+            "end_seconds": float(frames[idxs[-1]]["seconds"]),
+            "watermark_studio": wm,
+            "bg_emb": bg_emb,
+            "frames": [frames[i]["path"] for i in idxs],
+            "_frame_indices": idxs,
+        })
+
+    clustered = cluster_shots_v14(
+        shots,
+        max_bridge_gap=2,
+        merge_threshold=0.72 if sensitive else 0.66,
+    )
+    path_to_idx = {f["path"]: i for i, f in enumerate(frames)}
+    raw_segments: list[dict] = []
+    for cseg in clustered:
+        seg_paths = list(dict.fromkeys(cseg.get("frames") or []))
+        seg_idxs = [path_to_idx[p] for p in seg_paths if p in path_to_idx]
+        if not seg_idxs:
+            continue
+        chosen_paths = seg_paths
+        if len(seg_idxs) > 6:
+            q_cands = []
+            for fi in seg_idxs:
+                fp = ROOT / frames[fi]["path"]
+                q_score = 0.5
+                if fp.exists():
+                    img = cv2.imread(str(fp))
+                    if img is not None:
+                        q_score = score_frame_quality_v14(img)["quality_score"]
+                q_cands.append({
+                    "path": frames[fi]["path"],
+                    "timestamp": float(frames[fi].get("seconds", 0.0)),
+                    "quality_score": q_score,
+                    "embedding": dino[fi] if fi < len(dino) else None,
+                })
+            picked = select_diverse_frames_fps(q_cands, k=6)
+            chosen_paths = [p["path"] for p in picked]
+        raw_segments.append({
+            "frames": chosen_paths,
+            "start_seconds": float(cseg["start_seconds"]),
+            "end_seconds": float(cseg["end_seconds"]),
+            "performers": set().union(*(names[i] for i in seg_idxs if i < len(names))),
+            "studios": {brands[i] for i in seg_idxs if i < len(brands) and brands[i]},
+            "titles": set().union(*(titles[i] for i in seg_idxs if titles and i < len(titles))),
+        })
+    return raw_segments
+
+
 def split_collage_segments(task_id: str, frames: list[dict], layouts: list[str],
                            names_by_frame: list[set[str]],
                            titles_by_frame: list[set[str]],
@@ -1584,7 +1684,10 @@ def process_task(conn: sqlite3.Connection, task_id: str, result_task: dict,
     names_by_frame = load_frame_names(task_id, task, task_text, frames, conn)
     titles_by_frame = load_frame_titles(task_id, frames)
     dino = load_dino(frames)
-    raw_segments = build_segments(frames, brands, names_by_frame, dino, titles_by_frame, sensitive=sensitive_split)
+    if getattr(args, "segmenter", "legacy") == "v14":
+        raw_segments = build_segments_v14(task_id, task, frames, brands, names_by_frame, dino, titles_by_frame, sensitive=sensitive_split)
+    else:
+        raw_segments = build_segments(frames, brands, names_by_frame, dino, titles_by_frame, sensitive=sensitive_split)
 
     is_collage = False
     layouts = [collage_layout(ROOT / frame["path"]) for frame in frames]
@@ -1735,6 +1838,14 @@ def process_task(conn: sqlite3.Connection, task_id: str, result_task: dict,
 
         segments.append(seg_record)
     if not is_collage:
+        if getattr(args, "segmenter", "legacy") == "v14":
+            from lib.v14_segmenter import post_match_repair_segments
+            for sr in segments:
+                m = sr.get("match") or {}
+                if m.get("scene_id"):
+                    sr["matched_scene_id"] = m.get("scene_id")
+                    sr["match_confidence"] = float(m.get("v14_prob") or m.get("score") or 0.0)
+            segments = post_match_repair_segments(segments, high_conf_threshold=0.80)
         segments = merge_adjacent(segments)
     if len(segments) < 2:
         return None

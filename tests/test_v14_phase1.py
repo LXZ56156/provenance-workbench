@@ -150,3 +150,31 @@ def test_compute_boundary_f1():
     assert res["evaluated"] is True
     assert res["matched"] == 2
     assert round(res["f1"], 4) == round(2 / 3, 4)
+
+
+def test_promote_high_confidence_disabled_under_v14():
+    mod = _load_batch_module()
+    sample = {
+        "TW-0177": {
+            "task_id": "TW-0177",
+            "stage": "needs_review",
+            "decision": "needs_review",
+            "best": {"scene_id": "s1", "title": "S1", "score": 30.0, "confidence": "medium", "ransac_inliers": 42},
+        },
+        "TW-0249": {
+            "task_id": "TW-0249",
+            "stage": "needs_review",
+            "decision": "needs_review",
+            "best": {"scene_id": "s2", "title": "S2", "score": 25.0, "confidence": "high", "ransac_inliers": 5},
+        },
+    }
+    import copy
+    v14_rows = copy.deepcopy(sample)
+    assert mod.promote_high_confidence(v14_rows, engine="v14") == 0
+    assert v14_rows["TW-0177"]["stage"] == "needs_review"
+    assert v14_rows["TW-0249"]["stage"] == "needs_review"
+
+    v13_rows = copy.deepcopy(sample)
+    assert mod.promote_high_confidence(v13_rows, engine="v13") == 2
+    assert v13_rows["TW-0177"]["auto"]["reason"] == "loftr_geometric_inliers_promoted"
+    assert v13_rows["TW-0249"]["auto"]["reason"] == "high_confidence_promoted"

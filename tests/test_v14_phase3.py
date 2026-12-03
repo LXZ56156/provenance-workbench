@@ -154,8 +154,11 @@ def test_v14_vlm_court_collage_and_forensic_guardrails(tmp_path: Path):
     assert ok_res["guardrail_triggered"] is None
 
 
-def test_v14_desktop_safe_runtime_profile(tmp_path: Path):
+def test_v14_desktop_safe_runtime_profile(tmp_path: Path, monkeypatch):
     from lib.local_vlm_server import resolve_v14_runtime_policy
+
+    monkeypatch.delenv("PIKPAK_RUNTIME_PROFILE", raising=False)
+    monkeypatch.delenv("VLM_PROFILE", raising=False)
 
     assert "v14_desktop_safe" in PROFILE_PRESETS
     assert "v14_idle_max" in PROFILE_PRESETS
@@ -178,3 +181,80 @@ def test_v14_desktop_safe_runtime_profile(tmp_path: Path):
     assert pol_idle["ctx_size"] == 8192
     assert pol_idle["tier"] == "precision_max"
     assert pol_idle["vram_cap_gb"] == 7.5
+
+
+def test_vlm_judge_client_routes_v14_profile(tmp_path: Path, monkeypatch):
+    from lib.vlm_judge_client import VLMConfig, VLMJudgeClient
+
+    qp = tmp_path / "q0.jpg"
+    cp = tmp_path / "c0.jpg"
+    Image.new("RGB", (160, 120), (80, 90, 100)).save(qp)
+    Image.new("RGB", (160, 120), (100, 90, 80)).save(cp)
+
+    cfg = VLMConfig(
+        provider="local",
+        api_base="http://127.0.0.1:8080/v1",
+        api_key="local",
+        model="qwen3-vl-4b-abliterated",
+        cache_path=tmp_path / "vlm_cache.sqlite",
+    )
+    client = VLMJudgeClient(config=cfg)
+    monkeypatch.setenv("VLM_PROFILE", "v14")
+
+    def _fake_chat(*, system_prompt, user_content, max_retries=3):
+        return (
+            {
+                "performer_face_hair": {"match": "yes", "evidence": "same"},
+                "partner_consistency": {"match": "yes", "evidence": "same"},
+                "outfit_accessories": {"match": "yes", "evidence": "same"},
+                "body_marks": {"match": "yes", "tattoo_conflict": False, "evidence": "same"},
+                "set_and_lighting": {"match": "yes", "shared_studio_set_only": False, "evidence": "same"},
+                "counterfactual_contradictions": [],
+                "verdict": "EXACT_MATCH",
+                "confidence": 0.94,
+            },
+            {"prompt_tokens": 500, "completion_tokens": 80},
+            0.42,
+        )
+
+    monkeypatch.setattr(client, "_chat_completion_json", _fake_chat)
+    res = client.judge_candidates(
+        task_id="TW-TEST",
+        frame_paths=[qp],
+        candidates=[{"scene_id": "trueanal:abc", "studio": "trueanal", "title": "Demo", "previews": [str(cp)]}],
+        use_cache=False,
+    )
+    assert res["judge_mode"] == "v14_forensic_court"
+    assert res["verdict"] == "EXACT_MATCH"
+    assert res["auto_eligible"] is True
+    assert res["matched_scene_id"] == "trueanal:abc"
+
+
+def test_build_segments_v14_integration(tmp_path: Path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("twitter_segment_match", ROOT / "scripts" / "twitter-segment-match.py")
+    mod = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(mod)
+
+    e1 = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    e2 = np.array([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
+    frames = [
+        {"path": "f1.jpg", "seconds": 1.0},
+        {"path": "f2.jpg", "seconds": 3.0},
+        {"path": "f3.jpg", "seconds": 10.0},
+        {"path": "f4.jpg", "seconds": 12.0},
+    ]
+    segs = mod.build_segments_v14(
+        "TW-SEG",
+        {},
+        frames,
+        ["pervcity", "pervcity", "trueanal", "trueanal"],
+        [{"A"}, {"A"}, {"B"}, {"B"}],
+        [e1, e1, e2, e2],
+        [set(), set(), set(), set()],
+    )
+    assert len(segs) == 2
+    assert segs[0]["studios"] == {"pervcity"}
+    assert segs[1]["studios"] == {"trueanal"}
