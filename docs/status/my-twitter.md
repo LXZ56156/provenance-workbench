@@ -38,14 +38,14 @@
 
 | 数据源 / 接口 | 实测规模 / 响应 | 说明 |
 |---|---|---|
-| `data/catalog.sqlite` | **109.75 MB**（10 厂牌 / 24,320+ 场） | 官方目录唯一事实源 |
-| `data/catalog-explorer/explorer.sqlite` | **82.54 MB**（Mike 生态圈 5,255+ 场） | 8791 原子热重载检索索引；FTS5 特殊字符转义 + `LIKE` 降级 + 共享 `gzip` |
+| `data/catalog.sqlite` | **109.75 MB**（10 厂牌 / **24,332** 场） | 官方目录唯一事实源（已修复 DirtyAuditions 同名 slug 误杀，补齐至 279 场） |
+| `data/catalog-explorer/explorer.sqlite` | **86.52 MB**（Mike 生态圈 **5,267** 场） | 8791 原子热重载检索索引；FTS5 转义 + `LIKE` 演员兜底 + 未编目网盘 Mike/ManyVids 影片融合 |
 | `data/drive-state.sqlite` | **35.78 MB**（46,563+ 对象） | 8792 网盘管家与 `cloud-autopilot` 实时写穿镜像；`/api/dedup` 启用 `gzip` |
 | `state/vlm-cache/vlm_cache.sqlite` | **10.90 MB** | 8793 通过原生 Node 24 `node:sqlite` 直接查询（已清理 0 字节残留 `state/vlm_cache.sqlite`） |
 | `8790 /api/results` | 预热后 **`62 ms`** / `304` **`2.4 ms`** | 启动监听异步预热 + `mtime` 缓存 + `gzip` + `ETag`，所有 POST 自动失效 |
 | `8792 /api/browse` | 热响应 **`30.7 ms`** | SQLite `data_version:total_changes` 零脏读缓存；`1920/1280/960` 三视口零右边界溢出 |
-| `8793 /api/pending` / `/api/telemetry` | `7.9 ms` / `16.0 ms`（`gzip`） | 扫描 `labels/*.json` 内容签名 + 5s TTL；支持 `?since=` 增量拉取 |
-| 自动化测试门禁 | Node **`573/573`** · Pytest **`130/130`** | E2E 动态端口隔离（不中断在线 8789–8793）；24 组合真实 Edge CDP 零报错/零破图/零溢出 |
+| `8793 /api/pending` / `/api/telemetry` | `7.9 ms` / `16.0 ms`（`gzip`） | 扫描 `labels/*.json` 内容签名 + 5s TTL；支持 `?since=` 增量拉取与独立批跑实时追踪 |
+| 自动化测试门禁 | Node **`573/573`** · Pytest **`148 passed`** | E2E 动态端口隔离（不中断在线 8789–8793）；24 组合真实 Edge CDP 零报错/零破图/零溢出 |
 
 ## 3. 当前主架构核心能力（V13.0 / V13.1）
 
@@ -65,6 +65,7 @@
 
 | 代际 | 时间 | 核心变化 | 主方案 / 台账 |
 |---|---|---|---|
+| **V14 (推进中)** | 2026-12-03 | Stage 0 全量 6 路解耦索引 + 4,754 影棚 IDF 降权 + 5 折校准融合器与刚性护栏 + VLM 4×2 法医法庭（`v14_desktop_safe` 4B ≤5.8GB / `v14_idle_max` 35B）+ TransNetV2 6 维分段；8791 单场文件夹自动下钻与未编目网盘 Mike/ManyVids 影片联动；8790/8793 实时同步独立批跑状态（`v14-full-eval` 后台全量回归进行中） | [v14-cross-moment-scene-reid-blueprint.md](../plans/v14-cross-moment-scene-reid-blueprint.md) |
 | **V13.0 / V13.1** | 2026-12-02 | 五端并行 0.62s 冷启动与零孤儿看门狗；8789 静态化 + Protocol v2 + 零 404 改写；8793 模块化；8791 零变更跳过重建 + 8792 异步同步；8790 `gzip+ETag/304`（58ms）+ 全量 POST CSRF 守卫；安全磁盘 GC 与真实 Edge CDP 门禁 | [v13-workbench-overhaul-summary.md](../plans/v13-workbench-overhaul-summary.md) |
 | **V12.0** | 2026-12-01 | 8789 统一保活壳层上线、8793 任务监视器接入、Studio Carbon / Ceramic Porcelain 双主题与 PikPak 自动认证引导 | [task-monitor-workbench.md](../plans/task-monitor-workbench.md) |
 | **V8** | 2026-11-30 | 三端视觉 UI 与跨端体验升级：单行 56px 顶栏、`/api/ui-prefs` 跨端口主题同步、`Ctrl+K` 全局命令面板与 `8791 → 8790` 反向关联 | [ui-ux-v8-optimization-plan.md](../plans/ui-ux-v8-optimization-plan.md) |

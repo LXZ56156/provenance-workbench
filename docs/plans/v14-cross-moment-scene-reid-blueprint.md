@@ -200,13 +200,13 @@
    - 批处理 `runs/audit-wave3-b1-20261202` 安全暂停状态保持不变；Python（144+）与 Node（573/573）回归测试全绿。
 
 ### 7.2 新对话下一步执行顺序（必读）
-1. **【首步 5 分钟修复】堵住 `twitter-match-batch.py` 尾部旧版后置晋升漏洞**：
-   - `runs/v14-smoke-eval` 4 样本实盘冒烟发现：`TW-0155` / `TW-0177` / `TW-0249` 在 Phase A 已被 V14 护栏拦截为 `needs_review`，但批处理末尾的旧版后置晋升逻辑（`loftr_geometric_inliers_promoted` / `high_confidence_promoted`）绕过了 V14 护栏将其二次强提为 `auto_accept`。
-   - **修复动作**：在 `scripts/twitter-match-batch.py` 搜索 `loftr_geometric_inliers_promoted` 与 `high_confidence_promoted`，当 `args.engine == "v14"` 时禁用旧版后置晋升（严格以 V14 校准融合器 + 刚性护栏 + VLM 法庭裁决为准），并补单元测试验真。
-2. **【第二步】接入 `v14_vlm_court.py` 到 `vlm_judge_client.py` 与 `v14_segmenter.py` 到 `twitter-segment-match.py` 主干调用**：
-   - 让 `VLM_PROFILE=v14` 真正走 4×2 证据拼图 + 5 维 Checklist + Pairwise + 反事实审讯；
-   - 让 `--segmenter v14` 真正驱动 TransNetV2 切变 + 6 维图聚类 + 匹配后验回修，攻克 9/10 `segs: 0` 合集。
-3. **【第三步】277 项全量 V14 回归与最终 E2E 门禁**：
-   - 先跑独立目录全量 V14 回归（`--engine v14 --out-dir runs/v14-full-eval`），再用 `scripts/eval_v14_benchmark.py --results runs/v14-full-eval/results.json` 验收全量指标达标后，再原子发布至 `runs/twitter-match-current/results.json`。
-   - 最终跑通全量 `node --test tests/*.test.mjs` 与 `.\.venv-vision\Scripts\python.exe -m pytest tests/ -q`。
+1. [x] **【首步 5 分钟修复】堵住 `twitter-match-batch.py` 尾部旧版后置晋升漏洞**（已合入 `f0090db`）：
+   - 在 `scripts/twitter-match-batch.py` 禁用 `args.engine == "v14"` 下的 `reclassify_confidence` 与 `promote_high_confidence`（`loftr_geometric_inliers_promoted` / `high_confidence_promoted`），并补 `tests/test_v14_phase1.py::test_promote_high_confidence_disabled_under_v14` 验真。
+2. [x] **【第二步】接入 `v14_vlm_court.py` 到 `vlm_judge_client.py` 与 `v14_segmenter.py` 到 `twitter-segment-match.py` 主干调用**（已合入 `f0090db`）：
+   - `VLM_PROFILE=v14` 自动路由 `_judge_candidates_v14_court`（4×2 证据拼图 + 5 维 Checklist + Pairwise + 30% 开放集反事实审讯）；
+   - `--segmenter v14` 驱动 `build_segments_v14`（TransNetV2 切变 + 6 维图聚类 + $Q(f)$/FPS 代表帧精选 + `post_match_repair_segments` 匹配后验回修）；并已补 `tests/test_v14_phase3.py` 集成单测。
+   - 8793（`3d1b64d`）与 8790（`0fb8400`、`ccf8d25`）均已同步支持自动感知独立运行中的 `runs/*/batch-state.json`（如 `v14-full-eval`）。
+3. [ ] **【第三步】277 项全量 V14 回归与最终 E2E 门禁**（`runs/v14-full-eval` 后台运行中）：
+   - 待 `runs/v14-full-eval`（`--engine v14 --out-dir runs/v14-full-eval`）跑完后，执行合集分段（`scripts/twitter-segment-match.py --run-id v14-full-eval --results runs/v14-full-eval/results.json --segmenter v14 --write`）与 `scripts/eval_v14_benchmark.py --results runs/v14-full-eval/results.json` 验收全量指标达标，再原子发布至 `runs/twitter-match-current/results.json`。
+   - 最终跑通全量 `node --test tests/*.test.mjs` 与 `.\.venv-vision\Scripts\python.exe -m pytest tests/ -q`（当前 Pytest 148 passed）。
 
