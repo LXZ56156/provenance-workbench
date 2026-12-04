@@ -206,7 +206,8 @@
    - `VLM_PROFILE=v14` 自动路由 `_judge_candidates_v14_court`（4×2 证据拼图 + 5 维 Checklist + Pairwise + 30% 开放集反事实审讯）；
    - `--segmenter v14` 驱动 `build_segments_v14`（TransNetV2 切变 + 6 维图聚类 + $Q(f)$/FPS 代表帧精选 + `post_match_repair_segments` 匹配后验回修）；并已补 `tests/test_v14_phase3.py` 集成单测。
    - 8793（`3d1b64d`）与 8790（`0fb8400`、`ccf8d25`）均已同步支持自动感知独立运行中的 `runs/*/batch-state.json`（如 `v14-full-eval`）。
-3. [ ] **【第三步】277 项全量 V14 回归与最终 E2E 门禁**（`runs/v14-full-eval` 后台运行中）：
-   - 待 `runs/v14-full-eval`（`--engine v14 --out-dir runs/v14-full-eval`）跑完后，执行合集分段（`scripts/twitter-segment-match.py --run-id v14-full-eval --results runs/v14-full-eval/results.json --segmenter v14 --write`）与 `scripts/eval_v14_benchmark.py --results runs/v14-full-eval/results.json` 验收全量指标达标，再原子发布至 `runs/twitter-match-current/results.json`。
+   - 独立批跑暂停/恢复与稳定性加固（`aa60979`、`969aa47`）：修复 `check_pause_flag(run_id=args.run_id)` 与 8790/8793 独立批跑暂停/续跑；`_unload_dino_only()`/`_unload_siglip2_only()` 改用 CPU offload（`.to("cpu")` + `torch.cuda.empty_cache()`）根治逐任务重映射 safetensors 触发 18 GB `MemoryError`；`twitter-match-batch.py` 写入 `.batch.lock` 与 `pid` 且异常处理降级写轻量 `batch-state.json`；8790/8793 对独立 `batch-state.json` 强制做 PID/mtime 存活校验，杜绝进程异常退出后界面误报“运行中”。
+3. [ ] **【第三步】277 项全量 V14 回归与最终 E2E 门禁**（`runs/v14-full-eval` 当前 `paused`，已完成 **128/277**，可直接点「继续运行」断点续跑）：
+   - 待 `runs/v14-full-eval`（`--engine v14 --out-dir runs/v14-full-eval`）跑完剩余 149 项后，执行合集分段（`scripts/twitter-segment-match.py --run-id v14-full-eval --results runs/v14-full-eval/results.json --segmenter v14 --write`）与 `scripts/eval_v14_benchmark.py --results runs/v14-full-eval/results.json` 验收全量指标达标，再原子发布至 `runs/twitter-match-current/results.json`。
    - 最终跑通全量 `node --test tests/*.test.mjs` 与 `.\.venv-vision\Scripts\python.exe -m pytest tests/ -q`（当前 Pytest 148 passed）。
 

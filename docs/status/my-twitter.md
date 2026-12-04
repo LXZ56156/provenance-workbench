@@ -1,4 +1,4 @@
-# My Twitter 与全链路系统状态基线（2026-12-03）
+# My Twitter 与全链路系统状态基线（2026-12-04）
 
 > 本页汇总当前活跃流水线、共享数据底座与五端本地套件（`8789` 统一保活壳层 + `8790 / 8791 / 8792 / 8793`）的**最新实测基线**。  
 > 历史轮次调试详情请按任务 ID 读取 [archive/](../../archive/) 或使用 `node scripts/workflow.mjs history <ID> --limit 8`；不要将 V1–V4 的旧统计数字视为当前现状。
@@ -65,7 +65,7 @@
 
 | 代际 | 时间 | 核心变化 | 主方案 / 台账 |
 |---|---|---|---|
-| **V14 (推进中)** | 2026-12-03 | Stage 0 全量 6 路解耦索引 + 4,754 影棚 IDF 降权 + 5 折校准融合器与刚性护栏 + VLM 4×2 法医法庭（`v14_desktop_safe` 4B ≤5.8GB / `v14_idle_max` 35B）+ TransNetV2 6 维分段；8791 单场文件夹自动下钻与未编目网盘 Mike/ManyVids 影片联动；8790/8793 实时同步独立批跑状态（`v14-full-eval` 后台全量回归进行中） | [v14-cross-moment-scene-reid-blueprint.md](../plans/v14-cross-moment-scene-reid-blueprint.md) |
+| **V14 (推进中)** | 2026-12-04 | Stage 0 全量 6 路解耦索引 + 4,754 影棚 IDF 降权 + 5 折校准融合器与刚性护栏 + VLM 4×2 法医法庭（`v14_desktop_safe` 4B ≤5.8GB / `v14_idle_max` 35B）+ TransNetV2 6 维分段；8791 单场文件夹自动下钻与未编目网盘 Mike/ManyVids 影片联动；V14 模型 CPU offload 根治 mmap `MemoryError`，8790/8793 独立批跑暂停/恢复与 PID 真实存活校验（`v14-full-eval` 当前 128/277 已暂停，可断点续跑） | [v14-cross-moment-scene-reid-blueprint.md](../plans/v14-cross-moment-scene-reid-blueprint.md) |
 | **V13.0 / V13.1** | 2026-12-02 | 五端并行 0.62s 冷启动与零孤儿看门狗；8789 静态化 + Protocol v2 + 零 404 改写；8793 模块化；8791 零变更跳过重建 + 8792 异步同步；8790 `gzip+ETag/304`（58ms）+ 全量 POST CSRF 守卫；安全磁盘 GC 与真实 Edge CDP 门禁 | [v13-workbench-overhaul-summary.md](../plans/v13-workbench-overhaul-summary.md) |
 | **V12.0** | 2026-12-01 | 8789 统一保活壳层上线、8793 任务监视器接入、Studio Carbon / Ceramic Porcelain 双主题与 PikPak 自动认证引导 | [task-monitor-workbench.md](../plans/task-monitor-workbench.md) |
 | **V8** | 2026-11-30 | 三端视觉 UI 与跨端体验升级：单行 56px 顶栏、`/api/ui-prefs` 跨端口主题同步、`Ctrl+K` 全局命令面板与 `8791 → 8790` 反向关联 | [ui-ux-v8-optimization-plan.md](../plans/ui-ux-v8-optimization-plan.md) |
