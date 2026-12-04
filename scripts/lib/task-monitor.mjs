@@ -169,32 +169,41 @@ export function resolveActivePipeline(root = ROOT) {
         try {
           const stat = fs.statSync(bsPath);
           const bsObj = readJson(bsPath, null);
-          if (bsObj && (bsObj.status === 'running' || (bsObj.status === 'paused' && name !== 'twitter-match-current'))) {
-            activeBatches.push({ name, bsPath, bsObj, mtime: stat.mtimeMs });
-          }
+          if (!bsObj) continue;
+          const isCandidate = bsObj.status === 'running'
+            || ((bsObj.status === 'paused' || bsObj.status === 'interrupted' || bsObj.status === 'error') && name !== 'twitter-match-current');
+          if (!isCandidate) continue;
+          const bLock = readJson(path.join(runsDir, name, '.batch.lock'), null);
+          const candPid = Number(bLock?.pid || bsObj.pid || 0);
+          const alive = candPid > 0
+            ? processAlive(candPid)
+            : (bsObj.status === 'running' && (Date.now() - stat.mtimeMs) < 120_000);
+          activeBatches.push({ name, bsPath, bsObj, mtime: stat.mtimeMs, alive, pid: alive && candPid > 0 ? candPid : null });
         } catch {}
       }
       activeBatches.sort((a, b) => {
-        const aRun = a.bsObj.status === 'running' ? 1 : 0;
-        const bRun = b.bsObj.status === 'running' ? 1 : 0;
-        if (aRun !== bRun) return bRun - aRun;
+        if (a.alive !== b.alive) return a.alive ? -1 : 1;
         return b.mtime - a.mtime;
       });
       if (activeBatches[0]) {
         const picked = activeBatches[0];
-        const isRunningBatch = picked.bsObj.status === 'running';
         runId = String(picked.bsObj.run_id || picked.name);
-        lockAlive = isRunningBatch;
+        lockAlive = picked.alive;
+        lockPid = picked.pid;
+        const pFlag = fs.existsSync(path.join(root, 'runs', runId, 'pause.flag'));
+        const effStatus = (picked.bsObj.status === 'running' && !picked.alive)
+          ? (pFlag ? 'paused' : 'interrupted')
+          : (picked.bsObj.status || 'paused');
         runState = readJson(path.join(root, 'runs', runId, 'run-state.json'), null) || {
           run_id: runId,
-          status: picked.bsObj.status || 'running',
+          status: effStatus,
           progress: picked.bsObj.progress ?? 0,
           counts: picked.bsObj.counts || {},
           cloud_writes: picked.bsObj.cloud_writes ?? 0,
           started_at_utc: picked.bsObj.started_at_utc,
           updated_at_utc: picked.bsObj.updated_at_utc,
           standalone_batch: true,
-          stages: { match: { status: picked.bsObj.status || 'running' } },
+          stages: { match: { status: effStatus } },
         };
       }
     }

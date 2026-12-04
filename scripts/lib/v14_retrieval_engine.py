@@ -311,13 +311,20 @@ def load_studio_bg_idf(index_dir: Path | None = None) -> dict[str, dict[str, Any
 def get_dino_extractor(device: str = "cuda"):
     """优先加载 DINOv3-L，受限时优雅回退至免鉴权 DINOv2-Large / 本地 dinov2-base。"""
     global _DINO_MODEL, _DINO_TRANSFORM, _DINO_BACKBONE_NAME
-    if _DINO_MODEL is not None:
-        return _DINO_MODEL, _DINO_TRANSFORM, _DINO_BACKBONE_NAME
-
-    import timm
     import torch
 
     dev = torch.device("cuda" if (device == "cuda" and torch.cuda.is_available()) else "cpu")
+    if _DINO_MODEL is not None:
+        cur_dev = next(_DINO_MODEL.parameters()).device
+        if cur_dev.type != dev.type:
+            if dev.type == "cuda":
+                dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
+                _DINO_MODEL = _DINO_MODEL.to(dev, dtype=dtype)
+            else:
+                _DINO_MODEL = _DINO_MODEL.to(dev)
+        return _DINO_MODEL, _DINO_TRANSFORM, _DINO_BACKBONE_NAME
+
+    import timm
     candidates = [
         "vit_large_patch16_dinov3.lvd1689m",
         "vit_large_patch14_reg4_dinov2.lvd142m",
@@ -363,14 +370,18 @@ def extract_dino_embeddings_batch(pil_images: Sequence[Image.Image], *, batch_si
 
 def get_siglip2_extractor(device: str = "cuda", model_id: str = "google/siglip2-so400m-patch14-384"):
     global _SIGLIP2_MODEL, _SIGLIP2_PROCESSOR
-    if _SIGLIP2_MODEL is not None:
-        return _SIGLIP2_MODEL, _SIGLIP2_PROCESSOR
-
     import torch
-    from transformers import AutoModel, AutoProcessor
 
     dev = torch.device("cuda" if (device == "cuda" and torch.cuda.is_available()) else "cpu")
     dtype = torch.float16 if dev.type == "cuda" else torch.float32
+    if _SIGLIP2_MODEL is not None:
+        cur_dev = next(_SIGLIP2_MODEL.parameters()).device
+        if cur_dev.type != dev.type:
+            _SIGLIP2_MODEL = _SIGLIP2_MODEL.to(dev, dtype=dtype if dev.type == "cuda" else torch.float32)
+        return _SIGLIP2_MODEL, _SIGLIP2_PROCESSOR
+
+    from transformers import AutoModel, AutoProcessor
+
     _SIGLIP2_PROCESSOR = AutoProcessor.from_pretrained(model_id)
     _SIGLIP2_MODEL = AutoModel.from_pretrained(model_id, torch_dtype=dtype).eval().to(dev)
     return _SIGLIP2_MODEL, _SIGLIP2_PROCESSOR
@@ -853,11 +864,11 @@ def recall_v14_faiss_candidates(
 
 
 def _unload_dino_only() -> None:
-    global _DINO_MODEL, _DINO_TRANSFORM
-    _DINO_MODEL = None
-    _DINO_TRANSFORM = None
-    gc.collect()
+    """将 DINO 模型切回 CPU 并清空 CUDA 显存缓存，避免逐任务销毁重载导致 Windows 虚拟内存 Commit 泄漏。"""
+    global _DINO_MODEL
     try:
+        if _DINO_MODEL is not None:
+            _DINO_MODEL = _DINO_MODEL.to("cpu")
         import torch
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
@@ -866,11 +877,11 @@ def _unload_dino_only() -> None:
 
 
 def _unload_siglip2_only() -> None:
-    global _SIGLIP2_MODEL, _SIGLIP2_PROCESSOR
-    _SIGLIP2_MODEL = None
-    _SIGLIP2_PROCESSOR = None
-    gc.collect()
+    """将 SigLIP2 模型切回 CPU 并清空 CUDA 显存缓存，避免逐任务销毁重载导致 Windows 虚拟内存 Commit 泄漏。"""
+    global _SIGLIP2_MODEL
     try:
+        if _SIGLIP2_MODEL is not None:
+            _SIGLIP2_MODEL = _SIGLIP2_MODEL.to("cpu")
         import torch
         if torch.cuda.is_available():
             torch.cuda.empty_cache()

@@ -785,6 +785,13 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
         return json(response, 403, { error: 'batch state outside project' });
       }
       let value = readJson(file, null);
+      let resolvedFile = file;
+      const isBatchAlive = (bsFile, obj, mtimeMs) => {
+        const lock = readJson(path.join(path.dirname(bsFile), '.batch.lock'), null);
+        const pid = Number(lock?.pid || obj?.pid || 0);
+        if (pid > 0) return processAlive(pid);
+        return Boolean(obj?.status === 'running' && (Date.now() - mtimeMs) < 120_000);
+      };
       if ((!value || value.status !== 'running') && path.basename(path.dirname(path.dirname(file))) === 'runs') {
         const runsDir = path.join(root, 'runs');
         if (fs.existsSync(runsDir)) {
@@ -795,13 +802,13 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
             try {
               const st = fs.statSync(candidate);
               const obj = readJson(candidate, null);
-              if (obj && obj.status === 'running' && (Date.now() - st.mtimeMs) < 30 * 60 * 1000) {
-                active.push({ obj, mtime: st.mtimeMs });
+              if (obj && obj.status === 'running' && isBatchAlive(candidate, obj, st.mtimeMs)) {
+                active.push({ obj, candidate, mtime: st.mtimeMs });
               }
             } catch {}
           }
           active.sort((a, b) => b.mtime - a.mtime);
-          if (active[0]) value = active[0].obj;
+          if (active[0]) { value = active[0].obj; resolvedFile = active[0].candidate; }
         }
       }
       if (!value) return json(response, 200, {
@@ -811,9 +818,8 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
         tasks: [],
       });
       if (value.status === 'running' || value.status === 'starting') {
-        const lockPath = path.join(path.dirname(file), '.batch.lock');
-        const lock = readJson(lockPath, null);
-        const batchAlive = Boolean(lock?.pid && processAlive(Number(lock.pid)));
+        const stMtime = fs.existsSync(resolvedFile) ? fs.statSync(resolvedFile).mtimeMs : 0;
+        const batchAlive = isBatchAlive(resolvedFile, value, stMtime);
         const c = value.counts || {};
         const total = Number(c.total || 0);
         const done = Number(c.done || 0);
@@ -822,7 +828,10 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
         if (!batchAlive && total > 0 && done >= total && queued === 0 && running === 0) {
           value.status = Number(c.error || 0) > 0 ? 'partial' : 'complete';
           value.progress = 100;
-          try { fs.writeFileSync(file, `${JSON.stringify(value, null, 1)}\n`); } catch {}
+          try { fs.writeFileSync(resolvedFile, `${JSON.stringify(value, null, 1)}\n`); } catch {}
+        } else if (!batchAlive && value.status === 'running') {
+          const pauseFlag = fs.existsSync(path.join(path.dirname(resolvedFile), 'pause.flag'));
+          value.status = pauseFlag ? 'paused' : 'interrupted';
         }
       }
       return json(response, 200, { enabled: true, ...value });
@@ -1054,9 +1063,11 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
             try {
               const st = fs.statSync(candidate);
               const obj = readJson(candidate, null);
-              if (obj && obj.status === 'running' && (Date.now() - st.mtimeMs) < 30 * 60 * 1000) {
-                activeBatches.push({ obj, mtime: st.mtimeMs });
-              }
+              if (!obj || obj.status !== 'running') continue;
+              const bLock = readJson(path.join(runsDir, name, '.batch.lock'), null);
+              const candPid = Number(bLock?.pid || obj.pid || 0);
+              const alive = candPid > 0 ? processAlive(candPid) : ((Date.now() - st.mtimeMs) < 120_000);
+              if (alive) activeBatches.push({ obj, mtime: st.mtimeMs });
             } catch {}
           }
           activeBatches.sort((a, b) => b.mtime - a.mtime);

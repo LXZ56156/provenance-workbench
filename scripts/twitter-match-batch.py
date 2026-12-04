@@ -2910,9 +2910,21 @@ def main() -> None:
 
     def persist_state(*, status: str) -> None:
         ordered_results = [results_by_id[task["task_id"]] for task in all_tasks]
-        write_json_atomic(state_path, summarize(
+        payload = summarize(
             ordered_results, run_id=args.run_id, status=status,
-            started_at=started_at, source=source))
+            started_at=started_at, source=source)
+        payload["pid"] = os.getpid()
+        write_json_atomic(state_path, payload)
+
+    batch_lock_path = out_dir / ".batch.lock"
+    try:
+        write_json_atomic(batch_lock_path, {
+            "pid": os.getpid(),
+            "run_id": args.run_id,
+            "started_at_utc": started_at,
+        })
+    except Exception:
+        pass
 
     preview_cache: dict[str, list[str]] = {}
 
@@ -3590,9 +3602,21 @@ def main() -> None:
         persist(status="paused")
         sys.exit(75)
     except Exception:
-        persist(status="error")
+        try:
+            persist(status="error")
+        except Exception:
+            try:
+                persist_state(status="error")
+            except Exception:
+                pass
         raise
     finally:
+        try:
+            lock_obj = read_json(batch_lock_path, {}) or {}
+            if not lock_obj or int(lock_obj.get("pid") or 0) == os.getpid():
+                batch_lock_path.unlink(missing_ok=True)
+        except Exception:
+            pass
         conn.close()
         if vlm_active and vlm_client and vlm_client.config and vlm_client.config.provider == "local" and not os.environ.get("LOCAL_VLM_KEEP_ALIVE"):
             try:
