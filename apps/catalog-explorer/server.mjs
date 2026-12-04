@@ -18,6 +18,7 @@ import { resolveCollectionFile, resolveSingleVideoInFolder, isCloudFolder } from
 import { buildArchiveName, parseName } from '../../scripts/lib/name-parse.mjs';
 import { renameWithRetry, unlinkWithRetry } from '../../scripts/lib/fs-atomic.mjs';
 import { startParentWatchdog } from '../../scripts/lib/process-watchdog.mjs';
+import { buildPlayerLaunch, resolvePlayTarget } from '../../scripts/lib/stream-proxy.mjs';
 import { checkServicesStatus, ensureWorkspaceServices, handleUiPrefsRequest, resolvePythonExecutable, sendJsonCompressed, serveSharedAsset } from '../../scripts/lib/workspace-services.mjs';
 import {
   DEFAULT_DRIVE_STATE_PATH,
@@ -1816,10 +1817,19 @@ async function cloudPlayHandler(req, res) {
   if (typeof playUrl !== 'string' || !/^https?:\/\//i.test(playUrl)) {
     return json(res, 200, { ok: false, error: 'PLAY_URL_MISSING' });
   }
-  const child = spawn(CONFIG.potplayer_exe, [playUrl], { detached: true, stdio: 'ignore', windowsHide: true });
+  const playFileName = raw?.name || raw?.file?.name || 'video.mp4';
+  const playTarget = await resolvePlayTarget({ root: ROOT, playUrl, filename: playFileName });
+  const launch = buildPlayerLaunch({
+    player: playTarget.player,
+    targetUrl: playTarget.targetUrl,
+    filename: playFileName,
+    potplayerExe: CONFIG.potplayer_exe,
+  });
+  if (!launch.ok) return fail(res, 500, launch.error);
+  const child = spawn(launch.exe, launch.args, { detached: true, stdio: 'ignore', windowsHide: true });
   child.unref();
   // The signed play URL is intentionally never returned or logged.
-  return json(res, 200, { ok: true });
+  return json(res, 200, { ok: true, proxied: playTarget.proxied, threads: playTarget.threads, player: playTarget.player });
 }
 
 const syncState = {

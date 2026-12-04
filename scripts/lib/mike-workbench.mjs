@@ -17,7 +17,7 @@ import { loadSceneCloudMap, openDriveState } from './drive-state.mjs';
 import { writeJsonAtomic as writeJsonAtomicSafe } from './fs-atomic.mjs';
 import { handlePikPakAuthRoutes, isAuthError, readCli } from './pikpak-cli.mjs';
 import { clearSceneFeedback, feedbackForTask, recordLabelFeedback } from './search-feedback.mjs';
-import { resolvePlayTarget } from './stream-proxy.mjs';
+import { buildPlayerLaunch, resolvePlayTarget } from './stream-proxy.mjs';
 import { checkServicesStatus, ensureWorkspaceServices, handleUiPrefsRequest, serveSharedAsset } from './workspace-services.mjs';
 
 const DEFAULT_POTPLAYER = 'D:\\Soft\\PotPlayer\\PotPlayerMini64.exe';
@@ -1461,15 +1461,23 @@ export function createMikeWorkbenchServer({ root, resultsFile, labelsDir = 'data
         if (typeof playUrl !== 'string' || !/^https?:\/\//i.test(playUrl)) {
           return json(response, 200, { ok: false, error: 'PLAY_URL_MISSING' });
         }
-        let playMeta = { proxied: false, threads: 1 };
+        let playMeta = { proxied: false, threads: 1, player: 'potplayer' };
         if (launchPlayer) {
           await launchPlayer(playUrl, potplayerExe);
         } else {
-          playMeta = await resolvePlayTarget({ root, playUrl, filename: raw?.name || raw?.file?.name || 'video.mp4' });
-          const child = spawn(potplayerExe, [playMeta.targetUrl], { detached: true, stdio: 'ignore', windowsHide: true });
+          const fname = raw?.name || raw?.file?.name || 'video.mp4';
+          playMeta = await resolvePlayTarget({ root, playUrl, filename: fname });
+          const launch = buildPlayerLaunch({
+            player: playMeta.player,
+            targetUrl: playMeta.targetUrl,
+            filename: fname,
+            potplayerExe,
+          });
+          if (!launch.ok) return json(response, 500, { ok: false, error: launch.error });
+          const child = spawn(launch.exe, launch.args, { detached: true, stdio: 'ignore', windowsHide: true });
           child.unref();
         }
-        return json(response, 200, { ok: true, launched: true, file_id: fileId, proxied: playMeta.proxied, threads: playMeta.threads });
+        return json(response, 200, { ok: true, launched: true, file_id: fileId, proxied: playMeta.proxied, threads: playMeta.threads, player: playMeta.player });
       } catch (error) {
         return json(response, 400, { ok: false, error: String(error?.message || error) });
       }

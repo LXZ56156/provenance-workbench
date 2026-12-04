@@ -37,9 +37,9 @@ My Twitter 片段 ──► 抽帧（前/中/后） ──► Lens / Yandex 图�
 | 正式名称 | 口语简称 | 端口 | 启动 | 主要职责 |
 |---|---|---|---|---|
 | **Provenance Studio 统一保活工作台** | 统一工作台、壳层 | `8789` | [一键启动全部功能.cmd](一键启动全部功能.cmd) / [双击启动统一工作台.cmd](双击启动统一工作台.cmd) | 一键拉起并托管四端服务（8790–8793）与 8789 反向代理壳层，**仅打开 1 个浏览器标签页**，四端无刷新原地切换与主题/深链同步 |
-| **My Twitter 视觉匹配工作台** | 工作台、匹配工作台 | `8790` | [双击启动视觉匹配工作台.cmd](双击启动视觉匹配工作台.cmd) | 候选复核（Precision-Max + 三维来源分类 + 水印/低清防呆）、候选画廊、原片 PotPlayer 核验；默认 0 云盘写入 |
-| **Mike 片库检索** | 片库检索、片库页面 | `8791` | [双击启动片库检索.cmd](双击启动片库检索.cmd) | 官方目录浏览、厂牌增量拉新、磁力优选、追新订阅、自动归档与 PotPlayer 播放 |
-| **PikPak 网盘管家** | 网盘管家 | `8792` | [双击启动网盘管家.cmd](双击启动网盘管家.cmd) | 全盘检索、L1–L4 去重并排审计、`_trash/` 批量安全隔离、批量命名归档、实时同步（含自动认证引导）与回收站结算 |
+| **My Twitter 视觉匹配工作台** | 工作台、匹配工作台 | `8790` | [双击启动视觉匹配工作台.cmd](双击启动视觉匹配工作台.cmd) | 候选复核（Precision-Max + 三维来源分类 + 水印/低清防呆）、候选画廊、原片多线程播放核验（PotPlayer / mpv）；默认 0 云盘写入 |
+| **Mike 片库检索** | 片库检索、片库页面 | `8791` | [双击启动片库检索.cmd](双击启动片库检索.cmd) | 官方目录浏览、厂牌增量拉新、磁力优选、追新订阅、自动归档与多线程加速播放（PotPlayer / mpv） |
+| **PikPak 网盘管家** | 网盘管家 | `8792` | [双击启动网盘管家.cmd](双击启动网盘管家.cmd) | 全盘检索、L1–L4 去重并排审计、`_trash/` 批量安全隔离、批量命名归档、实时同步（含自动认证引导）、多线程加速播放与回收站结算 |
 | **任务与资源监视工作台** | 任务监视器 | `8793` | [双击启动任务监视器.cmd](双击启动任务监视器.cmd) | CPU / dGPU / VRAM / RAM 实时遥测曲线、运行档位热切换、实时日志流、待完成任务队列与安全暂停/续跑 |
 
 - 「片库」指共享数据底座（`data/catalog.sqlite`、`data/previews/`、`explorer.sqlite`），不是某个页面。
@@ -107,6 +107,7 @@ node scripts/image-jobs.mjs plan <ID>
 | 内容 | 入口 |
 |---|---|
 | 全量文档索引 | [docs/INDEX.md](docs/INDEX.md) |
+| 多线程播放代理与双引擎 | [stream-proxy-playback.md](docs/tools/stream-proxy-playback.md)（PotPlayer / mpv + uosc + thumbfast） |
 | 来源研究方法与政策 | [source-review.md](docs/policies/source-review.md) · [browser-lifecycle.md](docs/policies/browser-lifecycle.md) |
 | 整理与归档流程 | [organization.md](docs/workflows/organization.md) |
 | 来源发现流程 | [research.md](docs/workflows/research.md) · [research-pipeline CLI](docs/tools/research-pipeline.md) |

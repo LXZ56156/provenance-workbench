@@ -234,6 +234,226 @@
         if (document.visibilityState === 'visible' && !inShell) syncRemoteTheme(legacyKeys);
       });
     }
+    mountPlaybackControl();
+  }
+
+  const PLAYBACK_PREFS_KEY = 'pikpak-v14-playback-prefs';
+  let playbackPrefsCache = { enabled: true, threads: 6, chunk_mb: 4, buffer_mb: 256 };
+
+  function normalizeLocalBufferMb(v, def = 256) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return def;
+    const r = Math.round(n);
+    return r === 0 ? 0 : Math.max(32, Math.min(1024, r));
+  }
+
+  function formatBufferLabel(mb) {
+    return Number(mb) === 0 ? '不限(整片缓存)' : `${mb} MB`;
+  }
+
+  function loadCachedPlaybackPrefs() {
+    try {
+      const raw = localStorage.getItem(PLAYBACK_PREFS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          playbackPrefsCache = {
+            enabled: parsed.enabled !== false,
+            player: parsed.player === 'mpv' ? 'mpv' : 'potplayer',
+            threads: Math.max(1, Math.min(16, Number(parsed.threads) || 6)),
+            chunk_mb: Math.max(1, Math.min(16, Number(parsed.chunk_mb) || 4)),
+            buffer_mb: normalizeLocalBufferMb(parsed.buffer_mb, 256),
+          };
+        }
+      }
+    } catch { /* ignore */ }
+  }
+  loadCachedPlaybackPrefs();
+
+  function updatePlaybackButtons() {
+    const engineName = playbackPrefsCache.player === 'mpv' ? 'mpv' : 'PotPlayer';
+    const enginePrefix = playbackPrefsCache.player === 'mpv' ? 'mpv · ' : '';
+    const label = (playbackPrefsCache.enabled && playbackPrefsCache.threads > 1)
+      ? `${enginePrefix}${playbackPrefsCache.threads}线程`
+      : `${enginePrefix}直连`;
+    for (const btn of document.querySelectorAll('#v14PlaybackBtn')) {
+      btn.innerHTML = `${icon('zap', 13)}<span style="margin-left:4px;font-size:12px;font-weight:600">${esc(label)}</span>`;
+      btn.title = playbackPrefsCache.enabled && playbackPrefsCache.threads > 1
+        ? `${engineName} 多线程预读已开启（${playbackPrefsCache.threads} 线程 · ${playbackPrefsCache.chunk_mb} MB 分片 · ${formatBufferLabel(playbackPrefsCache.buffer_mb)}）— 点击调整`
+        : `${engineName} 直连模式 — 点击调整`;
+    }
+  }
+
+  function syncPlaybackPrefs() {
+    return fetch('/api/ui-prefs', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(res => {
+        if (res?.ok && res.playback) {
+          playbackPrefsCache = {
+            enabled: res.playback.enabled !== false,
+            player: res.playback.player === 'mpv' ? 'mpv' : 'potplayer',
+            threads: Math.max(1, Math.min(16, Number(res.playback.threads) || 6)),
+            chunk_mb: Math.max(1, Math.min(16, Number(res.playback.chunk_mb) || 4)),
+            buffer_mb: normalizeLocalBufferMb(res.playback.buffer_mb, 256),
+          };
+          try { localStorage.setItem(PLAYBACK_PREFS_KEY, JSON.stringify(playbackPrefsCache)); } catch { /* ignore */ }
+          updatePlaybackButtons();
+        }
+        return playbackPrefsCache;
+      })
+      .catch(() => playbackPrefsCache);
+  }
+
+  function openPlaybackSettingsModal() {
+    const cur = { player: 'potplayer', ...playbackPrefsCache };
+    const html = `
+      <div style="display:flex;flex-direction:column;gap:14px;font-size:13px;line-height:1.5;color:var(--ink)">
+        <label style="display:flex;flex-direction:column;gap:4px">
+          <span style="font-weight:600">播放引擎</span>
+          <select id="pbPlayer" style="height:36px;border-radius:8px;padding:0 10px;border:1px solid var(--line,rgba(255,255,255,.16));background:var(--panel,#16161c);color:var(--ink,#f4f4f6)">
+            <option value="potplayer" ${cur.player !== 'mpv' ? 'selected' : ''}>PotPlayer（默认）</option>
+            <option value="mpv" ${cur.player === 'mpv' ? 'selected' : ''}>mpv（极速跟手跳转 · 低缓冲延迟）</option>
+          </select>
+        </label>
+        <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:10px;border:1px solid var(--line,rgba(255,255,255,.12));cursor:pointer">
+          <div>
+            <div style="font-weight:600">启用本地多线程预读代理</div>
+            <div style="font-size:12px;color:var(--muted,#9898a6)">点击播放时自动并发拉取 HTTP Range 分片至内存，关闭则回退原直连</div>
+          </div>
+          <input type="checkbox" id="pbEnabled" ${cur.enabled ? 'checked' : ''} style="width:18px;height:18px;cursor:pointer;flex-shrink:0">
+        </label>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span style="font-weight:600">并发线程数（1–16）</span>
+            <span id="pbThreadsVal" style="font-weight:700;font-variant-numeric:tabular-nums">${cur.threads <= 1 ? '1 线程 (直连)' : cur.threads + ' 线程'}</span>
+          </div>
+          <input type="range" id="pbThreads" min="1" max="16" step="1" value="${cur.threads}" style="width:100%;cursor:pointer">
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${[1, 4, 6, 8, 12, 16].map(n => `<button type="button" class="v7-btn pb-preset" data-threads="${n}" style="height:28px;padding:0 10px;font-size:12px">${n === 1 ? '1 (直连)' : n + ' 线程'}</button>`).join('')}
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <label style="display:flex;flex-direction:column;gap:4px">
+            <span style="font-size:12px;color:var(--muted,#9898a6)">单分片大小</span>
+            <select id="pbChunkMb" style="height:34px;border-radius:8px;padding:0 8px;border:1px solid var(--line,rgba(255,255,255,.16));background:var(--panel,#16161c);color:var(--ink,#f4f4f6)">
+              ${[2, 4, 8, 16].map(v => `<option value="${v}" ${cur.chunk_mb === v ? 'selected' : ''}>${v} MB / 片</option>`).join('')}
+            </select>
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px">
+            <span style="font-size:12px;color:var(--muted,#9898a6)">内存滑动窗口上限</span>
+            <select id="pbBufferMb" style="height:34px;border-radius:8px;padding:0 8px;border:1px solid var(--line,rgba(255,255,255,.16));background:var(--panel,#16161c);color:var(--ink,#f4f4f6)">
+              ${[128, 256, 512, 1024, 0].map(v => `<option value="${v}" ${cur.buffer_mb === v ? 'selected' : ''}>${v === 0 ? '不限（整片持续预读）' : v + ' MB'}</option>`).join('')}
+            </select>
+          </label>
+        </div>
+        <div style="font-size:12px;color:var(--muted,#9898a6)">推荐日常 4–6 线程 × 4 MB；晚高峰可调 8–12 线程。保存后下次点击播放立即生效，无需重启服务。</div>
+      </div>
+    `;
+    const footerHtml = `
+      <button type="button" class="v7-btn" id="pbCancel">取消</button>
+      <button type="button" class="v7-btn primary" id="pbSave">保存设置</button>
+    `;
+    return openModal({
+      title: '播放引擎与多线程加速',
+      html,
+      footerHtml,
+      width: 480,
+      onMount: ({ el, close }) => {
+        const playerEl = el.querySelector('#pbPlayer');
+        const enabledEl = el.querySelector('#pbEnabled');
+        const threadsEl = el.querySelector('#pbThreads');
+        const threadsVal = el.querySelector('#pbThreadsVal');
+        const chunkEl = el.querySelector('#pbChunkMb');
+        const bufEl = el.querySelector('#pbBufferMb');
+        const presetBtns = [...el.querySelectorAll('.pb-preset')];
+        const updateVal = () => {
+          const n = Math.max(1, Math.min(16, Number(threadsEl?.value) || 6));
+          if (threadsVal) threadsVal.textContent = n <= 1 ? '1 线程 (直连)' : `${n} 线程`;
+          for (const b of presetBtns) {
+            b.classList.toggle('primary', Number(b.dataset.threads) === n);
+          }
+        };
+        updateVal();
+        threadsEl?.addEventListener('input', updateVal);
+        for (const pbtn of presetBtns) {
+          pbtn.addEventListener('click', () => {
+            if (threadsEl) threadsEl.value = pbtn.dataset.threads;
+            if (Number(pbtn.dataset.threads) > 1 && enabledEl) enabledEl.checked = true;
+            updateVal();
+          });
+        }
+        el.querySelector('#pbCancel')?.addEventListener('click', close);
+        const saveBtn = el.querySelector('#pbSave');
+        saveBtn?.addEventListener('click', async () => {
+          const next = {
+            player: playerEl?.value === 'mpv' ? 'mpv' : 'potplayer',
+            enabled: Boolean(enabledEl?.checked),
+            threads: Math.max(1, Math.min(16, Number(threadsEl?.value) || 6)),
+            chunk_mb: Math.max(1, Math.min(16, Number(chunkEl?.value) || 4)),
+            buffer_mb: normalizeLocalBufferMb(bufEl?.value, 256),
+          };
+          saveBtn.disabled = true;
+          try {
+            const res = await fetch('/api/ui-prefs', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ playback: next }),
+            }).then(r => r.json());
+            if (res?.ok && res.playback) {
+              playbackPrefsCache = { ...res.playback };
+              try { localStorage.setItem(PLAYBACK_PREFS_KEY, JSON.stringify(playbackPrefsCache)); } catch { /* ignore */ }
+              updatePlaybackButtons();
+              const eng = playbackPrefsCache.player === 'mpv' ? 'mpv' : 'PotPlayer';
+              toast(
+                playbackPrefsCache.enabled && playbackPrefsCache.threads > 1
+                  ? `已保存：${eng} · ${playbackPrefsCache.threads} 线程 · ${playbackPrefsCache.chunk_mb} MB 分片 · ${formatBufferLabel(playbackPrefsCache.buffer_mb)}`
+                  : `已切换为 ${eng} 直连播放模式`,
+                'ok',
+              );
+              close();
+            } else {
+              toast('保存失败：' + (res?.error || '未知错误'), 'bad');
+              saveBtn.disabled = false;
+            }
+          } catch (err) {
+            toast('保存异常：' + (err?.message || err), 'bad');
+            saveBtn.disabled = false;
+          }
+        });
+      },
+    });
+  }
+
+  function mountPlaybackControl() {
+    if (!document.documentElement.dataset.v14PlaybackStorageBound) {
+      document.documentElement.dataset.v14PlaybackStorageBound = '1';
+      window.addEventListener('storage', ev => {
+        if (ev.key === PLAYBACK_PREFS_KEY && ev.newValue) {
+          loadCachedPlaybackPrefs();
+          updatePlaybackButtons();
+        }
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') syncPlaybackPrefs();
+      });
+    }
+    if (document.getElementById('v14PlaybackBtn')) {
+      updatePlaybackButtons();
+      return;
+    }
+    const anchor = document.querySelector('#v7ThemeBtn, #themeBtn, #theme');
+    if (!anchor || !anchor.parentElement) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'v14PlaybackBtn';
+    btn.className = 'v7-theme-btn';
+    btn.style.cssText = 'width:auto;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;gap:2px;white-space:nowrap;';
+    btn.addEventListener('click', () => {
+      syncPlaybackPrefs().finally(() => openPlaybackSettingsModal());
+    });
+    anchor.parentElement.insertBefore(btn, anchor);
+    updatePlaybackButtons();
+    syncPlaybackPrefs();
   }
 
   function ensureToastStack() {

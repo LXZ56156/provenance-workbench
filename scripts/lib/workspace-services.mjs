@@ -195,16 +195,55 @@ function uiPrefsFile(root) {
   return path.join(root || PROJECT_ROOT, 'data', 'ui-prefs.json');
 }
 
+const DEFAULT_PLAYBACK_PREFS = Object.freeze({
+  enabled: true,
+  player: 'potplayer',
+  threads: 6,
+  chunk_mb: 4,
+  buffer_mb: 256,
+});
+
+function normalizePlaybackPrefs(raw, fallback = DEFAULT_PLAYBACK_PREFS) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const fb = fallback && typeof fallback === 'object' ? fallback : DEFAULT_PLAYBACK_PREFS;
+  const clampInt = (val, min, max, def) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return def;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  };
+  const clampBufferMb = (val, def) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return def;
+    const rounded = Math.round(n);
+    if (rounded === 0) return 0; // 0 = unlimited full-file prefetch
+    return Math.max(32, Math.min(1024, rounded));
+  };
+  const normPlayer = (val, def) => {
+    const s = String(val || '').trim().toLowerCase();
+    if (s === 'mpv') return 'mpv';
+    if (s === 'potplayer') return 'potplayer';
+    return def === 'mpv' ? 'mpv' : 'potplayer';
+  };
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : (typeof fb.enabled === 'boolean' ? fb.enabled : true),
+    player: normPlayer(src.player, fb.player ?? 'potplayer'),
+    threads: clampInt(src.threads, 1, 16, fb.threads ?? 6),
+    chunk_mb: clampInt(src.chunk_mb, 1, 16, fb.chunk_mb ?? 4),
+    buffer_mb: clampBufferMb(src.buffer_mb, fb.buffer_mb ?? 256),
+  };
+}
+
 export function readUiPrefs(root) {
   try {
     const raw = fs.readFileSync(uiPrefsFile(root), 'utf8');
     const parsed = JSON.parse(raw);
     return {
       theme: parsed?.theme === 'light' ? 'light' : 'dark',
+      playback: normalizePlaybackPrefs(parsed?.playback, DEFAULT_PLAYBACK_PREFS),
       updated_at: parsed?.updated_at || null,
     };
   } catch {
-    return { theme: 'dark', updated_at: null };
+    return { theme: 'dark', playback: { ...DEFAULT_PLAYBACK_PREFS }, updated_at: null };
   }
 }
 
@@ -212,6 +251,9 @@ export function writeUiPrefs(root, patch = {}) {
   const cur = readUiPrefs(root);
   const next = {
     theme: patch?.theme === 'light' ? 'light' : (patch?.theme === 'dark' ? 'dark' : cur.theme),
+    playback: patch?.playback && typeof patch.playback === 'object'
+      ? normalizePlaybackPrefs(patch.playback, cur.playback)
+      : cur.playback,
     updated_at: new Date().toISOString(),
   };
   try {

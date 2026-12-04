@@ -33,6 +33,7 @@ import {
 } from '../../scripts/lib/drive-dedup.mjs';
 import { createDownloadsBackend } from '../../scripts/lib/pikpak-downloads.mjs';
 import { handlePikPakAuthRoutes, isAuthError, readCli } from '../../scripts/lib/pikpak-cli.mjs';
+import { buildPlayerLaunch, resolvePlayTarget } from '../../scripts/lib/stream-proxy.mjs';
 import { buildArchiveName, createNameParser, parseName } from '../../scripts/lib/name-parse.mjs';
 import { runAutopilot, syncLiveCloudTree } from '../../scripts/cloud-autopilot.mjs';
 import { startParentWatchdog } from '../../scripts/lib/process-watchdog.mjs';
@@ -507,14 +508,23 @@ export async function createDriveManagerServer({
     if (!playUrl || !/^https?:\/\//i.test(playUrl)) {
       return json(res, 200, { ok: false, error: 'PLAY_URL_MISSING' });
     }
+    let playMeta = { proxied: false, threads: 1, player: 'potplayer' };
     if (spawnPlayer) {
       spawnPlayer(potplayerExe, playUrl);
     } else {
-      const child = spawn(potplayerExe, [playUrl], { detached: true, stdio: 'ignore', windowsHide: true });
+      playMeta = await resolvePlayTarget({ root, playUrl, filename: row.name || 'video.mp4' });
+      const launch = buildPlayerLaunch({
+        player: playMeta.player,
+        targetUrl: playMeta.targetUrl,
+        filename: row.name || 'video.mp4',
+        potplayerExe,
+      });
+      if (!launch.ok) return fail(res, 500, launch.error);
+      const child = spawn(launch.exe, launch.args, { detached: true, stdio: 'ignore', windowsHide: true });
       child.unref();
     }
     // Signed play URL stays strictly in server memory.
-    return json(res, 200, { ok: true, file_id: fileId });
+    return json(res, 200, { ok: true, file_id: fileId, proxied: playMeta.proxied, threads: playMeta.threads, player: playMeta.player });
   }
 
   async function handleSyncFolder(req, res) {
