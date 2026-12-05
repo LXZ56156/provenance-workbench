@@ -733,7 +733,8 @@ def _run_orchestrator(args: argparse.Namespace) -> int:
                 with V14RunStore(run_dir) as store:
                     _sync_exports(
                         tmb, store, all_tasks, run_id=args.run_id, started_at=started_at,
-                        source=source, status="running", max_previews=args.max_previews, export_results=True,
+                        source=source, status=("paused" if rc == 75 else "running"),
+                        max_previews=args.max_previews, export_results=True,
                     )
                 if rc == 75:
                     return 75
@@ -760,7 +761,8 @@ def _run_orchestrator(args: argparse.Namespace) -> int:
                 with V14RunStore(run_dir) as store:
                     _sync_exports(
                         tmb, store, all_tasks, run_id=args.run_id, started_at=started_at,
-                        source=source, status="running", max_previews=args.max_previews, export_results=True,
+                        source=source, status=("paused" if rc == 75 else "running"),
+                        max_previews=args.max_previews, export_results=True,
                     )
                 if rc == 75:
                     return 75

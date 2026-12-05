@@ -261,17 +261,24 @@ export function readLogTail(root = ROOT, runId = null, fileKey = 'match', tailLi
   } else if (safeKey === 'vlm') {
     target = path.join(root, 'runs', 'local-vlm-server.log');
   } else if (safeKey === 'batch') {
+    const p1Log = safeRunId ? path.join(root, 'runs', safeRunId, 'batch-p1.log') : null;
     const runBatchLog = safeRunId ? path.join(root, 'runs', safeRunId, 'batch.log') : null;
-    target = (runBatchLog && fs.existsSync(runBatchLog))
-      ? runBatchLog
-      : path.join(root, 'runs', 'twitter-match-current', 'batch.log');
+    if (p1Log && fs.existsSync(p1Log)) {
+      target = p1Log;
+    } else {
+      target = (runBatchLog && fs.existsSync(runBatchLog))
+        ? runBatchLog
+        : path.join(root, 'runs', 'twitter-match-current', 'batch.log');
+    }
   } else if (safeRunId) {
     const map = { run: 'run.log', frames: 'frames.log', match: 'match.log', segments: 'segments.log' };
     if (map[safeKey]) {
       target = path.join(root, 'runs', safeRunId, map[safeKey]);
       if (safeKey === 'match' && !fs.existsSync(target)) {
+        const p1Log = path.join(root, 'runs', safeRunId, 'batch-p1.log');
         const fallbackBatch = path.join(root, 'runs', safeRunId, 'batch.log');
-        if (fs.existsSync(fallbackBatch)) target = fallbackBatch;
+        if (fs.existsSync(p1Log)) target = p1Log;
+        else if (fs.existsSync(fallbackBatch)) target = fallbackBatch;
       }
     }
   }
@@ -340,9 +347,74 @@ export function parseLiveProgress(root = ROOT, pipeline = null, vlmStats = null)
   let currentTask = null;
   let detail = '';
 
+  // 读取 V14 Stage-Major run.sqlite 精确累计进度（VLM 进度 + pending_35b 队列）
+  let v14Sql = null;
+  if (runId) {
+    const sqlPath = path.join(root, 'runs', runId, 'run.sqlite');
+    if (fs.existsSync(sqlPath)) {
+      try {
+        const db = new DatabaseSync(sqlPath, { readOnly: true });
+        try {
+          const vlmDone = Number(db.prepare(`SELECT COUNT(*) AS c FROM tasks WHERE result_json LIKE '%"vlm":%'`).get()?.c || 0);
+          const vlmEligible = Number(db.prepare(`SELECT COUNT(*) AS c FROM tasks WHERE result_json LIKE '%"candidates": [%' AND result_json NOT LIKE '%"user_locked": true%'`).get()?.c || 0);
+          const p35 = Number(db.prepare(`SELECT COUNT(*) AS c FROM pending_35b WHERE status='pending'`).get()?.c || 0);
+          v14Sql = { vlmDone, vlmEligible, p35 };
+        } finally {
+          db.close();
+        }
+      } catch { /* ignore */ }
+    }
+  }
+
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     const line = lines[i];
     let m;
+    if ((m = line.match(/\[Stage 5 35B\s+(\d+)\/(\d+)\]\s+(TW-\d+)\s+->\s+([^\s]+)\s*(.*)/))) {
+      substage = 'Stage 5 (35B-Heretic 空闲终审)';
+      done = Number(m[1]);
+      total = Number(m[2]);
+      currentTask = m[3];
+      detail = `${m[4]} ${m[5]}`.trim();
+      break;
+    }
+    if ((m = line.match(/\[Stage 5 4B\s+(\d+)\/(\d+)\]\s+(TW-\d+)\s+->\s+([^\s]+)\s*(.*)/))) {
+      substage = 'Stage 5 (4B VLM 法医初审)';
+      done = v14Sql && v14Sql.vlmEligible > 0 ? v14Sql.vlmDone : Number(m[1]);
+      total = v14Sql && v14Sql.vlmEligible > 0 ? v14Sql.vlmEligible : Number(m[2]);
+      currentTask = m[3];
+      const p35Txt = v14Sql ? ` · 35B队列=${v14Sql.p35}` : '';
+      detail = `本片 ${m[1]}/${m[2]} · ${m[4]} ${m[5]}${p35Txt}`.trim();
+      break;
+    }
+    if ((m = line.match(/>>>\s*\[Stage 5 \(4B\):.*?\((\d+)\.\.(\d+)\/(\d+)\)\]/))) {
+      substage = 'Stage 5 (4B VLM 法医初审)';
+      done = v14Sql && v14Sql.vlmEligible > 0 ? v14Sql.vlmDone : Math.max(0, Number(m[1]) - 1);
+      total = v14Sql && v14Sql.vlmEligible > 0 ? v14Sql.vlmEligible : Number(m[3]);
+      detail = `启动分片 ${m[1]}..${m[2]}/${m[3]}${v14Sql ? ` · 35B队列=${v14Sql.p35}` : ''}`;
+      break;
+    }
+    if ((m = line.match(/\[Stage 4\]\s+Rerank\s+(\d+)\/(\d+)\s+(TW-\d+)\s*(.*)/))) {
+      substage = 'Stage 4 Qwen3-VL-Reranker 精排';
+      done = Number(m[1]);
+      total = Number(m[2]);
+      currentTask = m[3];
+      detail = m[4].trim();
+      break;
+    }
+    if ((m = line.match(/\[Stage 2([bc])\]\s+([^\s]+)\s+[^\d]*(\d+)\/(\d+)\s*(.*)/))) {
+      substage = m[1] === 'b' ? 'Stage 2b DINOv3 纯背景提取' : 'Stage 2c SigLIP2 纯服饰提取';
+      done = Number(m[3]);
+      total = Number(m[4]);
+      detail = m[5].trim();
+      break;
+    }
+    if ((m = line.match(/\[Stage 1\]\s+掩码进度\s+(\d+)\/(\d+)\s*(.*)/))) {
+      substage = 'Stage 1 SegFormer+U2Net 掩码预提取';
+      done = Number(m[1]);
+      total = Number(m[2]);
+      detail = m[3].trim();
+      break;
+    }
     if ((m = line.match(/\[VLM-35B\s+(\d+)\/(\d+)\]\s+(TW-\d+)\s+->\s+([^\s]+)\s*(.*)/))) {
       substage = '35B-Heretic 终审仲裁';
       done = Number(m[1]);
@@ -918,17 +990,34 @@ export async function startTaskMonitorServer({
       const isStandaloneBatch = Boolean(rs.standalone_batch || (!fs.existsSync(path.join(runDir, 'run-state.json')) && fs.existsSync(path.join(runDir, 'batch-state.json'))));
       if (isStandaloneBatch) {
         const pyExe = path.join(root, '.venv-vision', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
-        const engine = runId.startsWith('v14') ? 'v14' : 'v13';
-        const bArgs = [path.join(root, 'scripts', 'twitter-match-batch.py'), '--run-id', runId, '--out-dir', path.join('runs', runId), '--engine', engine];
-        const bLogFd = fs.openSync(path.join(runDir, 'batch.log'), 'a');
+        const useStageMajor = runId.startsWith('v14') || fs.existsSync(path.join(runDir, 'run.sqlite'));
+        const bArgs = useStageMajor
+          ? ['-u', path.join(root, 'scripts', 'v14_stage_pipeline.py'), '--run-id', runId, '--chunk-size', '25']
+          : [path.join(root, 'scripts', 'twitter-match-batch.py'), '--run-id', runId, '--out-dir', path.join('runs', runId), '--engine', 'v13'];
+        if (useStageMajor && Number(pipe.batch_state?.counts?.queued || 0) === 0 && Number(pipe.batch_state?.counts?.done || 0) > 0) {
+          bArgs.push('--skip-precompute', '--skip-score', '--no-rerank');
+        }
+        const logFile = path.join(runDir, useStageMajor ? 'batch-p1.log' : 'batch.log');
+        const bLogFd = fs.openSync(logFile, 'a');
         let bChild;
         try {
-          bChild = spawn(pyExe, bArgs, { cwd: root, detached: true, windowsHide: true, stdio: ['ignore', bLogFd, bLogFd] });
+          bChild = spawn(pyExe, bArgs, {
+            cwd: root,
+            detached: true,
+            windowsHide: true,
+            stdio: ['ignore', bLogFd, bLogFd],
+            env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
+          });
         } finally {
           fs.closeSync(bLogFd);
         }
+        try {
+          fs.writeFileSync(path.join(runDir, '.batch.lock'), JSON.stringify({
+            pid: bChild.pid, run_id: runId, started_at_utc: new Date().toISOString(), mode: useStageMajor ? 'v14_stage_major_wal' : 'legacy',
+          }));
+        } catch { /* ignore */ }
         bChild.unref();
-        return json(res, 200, { ok: true, run_id: runId, resumed: true, stages: ['match'], pid: bChild.pid });
+        return json(res, 200, { ok: true, run_id: runId, resumed: true, stages: [useStageMajor ? 'v14_stage_major' : 'match'], pid: bChild.pid });
       }
       const stageEntries = Object.entries(rs.stages || {});
       const pendingStages = stageEntries.filter(([, v]) => v?.status !== 'complete').map(([k]) => k);
