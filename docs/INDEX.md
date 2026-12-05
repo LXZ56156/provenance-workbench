@@ -28,6 +28,7 @@
 
 | 方案文档 | 状态 | 核心能力与说明 |
 |---|---|---|
+| [V14 第二途径：Colab Pro 云端算力加速与极限利用率方案](plans/v14-colab-cloud-acceleration-plan.md) | ✅ 脚本、双端监控与测试全部落地 (2026-12-05) | `colab-gpu-grabber.py`（官方 CLI 超时控制 + A100 显存验收 + CU 熔断 + 本地/VM 双保险自动停机）+ `gnvitop` 接入 `8793` 多卡/vLLM `/metrics` 遥测 + 路径 A Stage 5 预缩放导出/`vLLM` 高并发 `n=3` 法庭/SQLite 回填 + 路径 B `L4` BiRefNet/8B/vLLM `/score` 与 `feature_cache.sqlite` 增量合并 |
 | [V14 流水线稳定性重构与「时间换精度」全面优化方案](plans/v14-stability-and-max-precision-plan.md) | ✅ P0/P1/P2 代码与测试全部完成 (2026-12-05，待按需续跑) | Stage-Major 子进程隔离 + `run.sqlite` WAL + `feature_cache.sqlite` + 35B 空闲防卡死调度 + VSC22/Chamfer/k-reciprocal + Split Conformal（α=0.5%）+ Multi-View TTA + `roma_indoor` + VLM 高清 2×2 多轮共识与 Pairwise 对决 + 8793 安全暂停/续跑 |
 | [Provenance Workbench V14 架构蓝图：跨时刻同场次重识别与合集精准分段方案](plans/v14-cross-moment-scene-reid-blueprint.md) | ✅ 底座已落地并由 V14 P0–P2 方案承接 | 6 路解耦索引（`data/visual/v14/` 全量零 NaN）+ 4,754 固定影棚 IDF 降权 + ALIKED/RoMa + TransNetV2 分段 + 校准融合器与刚性护栏 + 8793 双档热切换 |
 | [Provenance Workbench (V13.2) 全方位深度体检与 Wave 1–3 整改闭环](plans/deep-audit-report-20261203.md) | ✅ 已合入 `main` (2026-12-03) | 四端 `POST /api/ui-prefs` CSRF 403 守卫、8791 FTS5 特殊字符转义与 LIKE 降级、8792 窄/中屏零右边界溢出、8790 横幅/侧栏口径统一与异步预热（62ms）、8791 零破图、8793 缓存/fd/续跑与实时进度修复、启动器默认 `--no-batch` 防双批跑冲突、共享 `gzip` 与动态端口 E2E 门禁（Node 573/573、Pytest 130/130） |

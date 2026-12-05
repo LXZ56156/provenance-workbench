@@ -91,14 +91,25 @@
   </section>
 
   <section class="card" style="padding:8px 14px">
-    <div class="card-head">
-      <span class="card-title">实时硬件遥测曲线（悬停曲线查看详细数值）</span>
-      <div class="seg-group" id="windowGroup">
-        <button class="seg-btn" data-win="60">2 分钟</button>
-        <button class="seg-btn active" data-win="180">6 分钟</button>
-        <button class="seg-btn" data-win="450">15 分钟</button>
+    <div class="card-head" style="flex-wrap:wrap;gap:8px">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span class="card-title">实时硬件遥测曲线（悬停曲线查看详细数值）</span>
+        <div class="seg-group" id="gpuSourceGroup" title="切换本地 RTX 4060 与远程 Colab GPU 遥测视图">
+          <button type="button" class="seg-btn active" data-gpu-src="local">本地 RTX 4060</button>
+          <button type="button" class="seg-btn" data-gpu-src="colab">远程 Colab GPU</button>
+        </div>
+        <span class="badge" id="cloudGpuBadge" hidden>Colab 未连接</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn sm" id="openGnvitopBtn" title="按需拉起并打开 gnvitop 多机 GPU 暗黑监控面板">gnvitop 完整面板</button>
+        <div class="seg-group" id="windowGroup">
+          <button class="seg-btn" data-win="60">2 分钟</button>
+          <button class="seg-btn active" data-win="180">6 分钟</button>
+          <button class="seg-btn" data-win="450">15 分钟</button>
+        </div>
       </div>
     </div>
+    <div class="card-sub" id="vllmMetricsBar" hidden style="margin-top:6px"></div>
   </section>
 
   <section class="grid-4">

@@ -7,6 +7,7 @@
   let currentProfileName = 'desktop';
   let currentPendingTab = 'batch';
   let latestPendingData = null;
+  let currentGpuSource = 'local';
 
   const toast = (msg, kind = 'info') => window.PikPakUI?.toast?.(msg, kind);
   const escHtml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -278,6 +279,58 @@
       document.getElementById('vramSub').textContent = latest.vram_pct != null ? ('占用 ' + latest.vram_pct + '% · 均值 ' + avg('vram_pct') + '%') : '—';
       drawSpark('vramChart', slice, 'vram_pct', '--tm-purple', '#a78bfa', '%');
 
+      // 远程 Colab GPU 与 vLLM /metrics 平滑覆盖显示
+      const cloud = data.cloud_gpu;
+      const cloudBadge = document.getElementById('cloudGpuBadge');
+      if (cloudBadge) {
+        if (cloud && cloud.active) {
+          cloudBadge.hidden = false;
+          cloudBadge.className = 'badge running';
+          cloudBadge.textContent = `Colab ${cloud.profile || ''} · ${cloud.gpu_name || 'GPU'} (${cloud.vram_gb || '?'}GB)`;
+        } else {
+          cloudBadge.hidden = true;
+        }
+      }
+      if (currentGpuSource === 'colab') {
+        const gl = cloud?.active ? cloud.gpu_live : null;
+        if (gl) {
+          const usedGb = gl.vram_used_mb != null ? (gl.vram_used_mb / 1024).toFixed(2) : null;
+          const totGb = gl.vram_total_mb != null ? (gl.vram_total_mb / 1024).toFixed(1) : cloud.vram_gb;
+          const vPct = (gl.vram_used_mb != null && gl.vram_total_mb) ? Math.round((gl.vram_used_mb / gl.vram_total_mb) * 1000) / 10 : null;
+          document.getElementById('dgpuVal').textContent = gl.gpu_util_pct != null ? `${gl.gpu_util_pct}%` : '在线';
+          document.getElementById('dgpuSub').textContent = [gl.name || cloud.gpu_name, gl.temp_c != null ? `${gl.temp_c}°C` : '', gl.power_w != null ? `${gl.power_w}W` : ''].filter(Boolean).join(' · ');
+          document.getElementById('vramVal').textContent = usedGb != null ? `${usedGb} / ${totGb} GB` : `${totGb || '?'} GB`;
+          document.getElementById('vramSub').textContent = vPct != null ? `Colab VRAM ${vPct}% · 会话 ${cloud.session || ''}` : `会话 ${cloud.session || ''}`;
+        } else if (cloud?.active) {
+          document.getElementById('dgpuVal').textContent = '已连接';
+          document.getElementById('dgpuSub').textContent = `${cloud.gpu_name || 'Colab GPU'} · 等待首次采样`;
+          document.getElementById('vramVal').textContent = `${cloud.vram_gb || '?'} GB`;
+          document.getElementById('vramSub').textContent = `初始余额 ${cloud.cu_balance_start ?? '?'} CU`;
+        } else {
+          document.getElementById('dgpuVal').textContent = '未连接';
+          document.getElementById('dgpuSub').textContent = '当前无活跃 Colab 会话（0 CU/hr）';
+          document.getElementById('vramVal').textContent = '—';
+          document.getElementById('vramSub').textContent = '启动 colab-gpu-grabber.py 后自动接入';
+        }
+      }
+
+      const vllmBar = document.getElementById('vllmMetricsBar');
+      if (vllmBar) {
+        const vm = data.vllm_metrics;
+        if (vm) {
+          vllmBar.hidden = false;
+          const mParts = ['vLLM 实时指标:'];
+          if (vm.gen_toks_per_sec != null) mParts.push(`吞吐 ${vm.gen_toks_per_sec} tok/s`);
+          if (vm.prefix_cache_hit_pct != null) mParts.push(`Prefix Cache 命中 ${vm.prefix_cache_hit_pct}%`);
+          if (vm.kv_cache_pct != null) mParts.push(`KV Cache ${vm.kv_cache_pct}%`);
+          if (vm.requests_running != null) mParts.push(`并发运行 ${vm.requests_running}`);
+          if (vm.requests_waiting != null) mParts.push(`排队 ${vm.requests_waiting}`);
+          vllmBar.textContent = mParts.join(' · ');
+        } else {
+          vllmBar.hidden = true;
+        }
+      }
+
       document.getElementById('ramVal').textContent = latest.ram_used_gb != null ? (latest.ram_used_gb + ' / ' + latest.ram_total_gb + ' GB') : '—';
       document.getElementById('igpuSub').textContent = '可用 ' + (latest.ram_free_gb ?? '—') + ' GB' + (latest.igpu_pct != null ? ' · 核显 ' + latest.igpu_pct + '%' : '');
       drawSpark('ramChart', slice, 'ram_pct', '--tm-warn', '#e5a93c', '%');
@@ -379,6 +432,39 @@
       toast('保存失败：' + (err?.message || err), 'bad');
     } finally {
       btn.disabled = false;
+    }
+  });
+
+  document.getElementById('gpuSourceGroup')?.addEventListener('click', e => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    currentGpuSource = btn.dataset.gpuSrc || 'local';
+    for (const b of document.querySelectorAll('#gpuSourceGroup .seg-btn')) b.classList.toggle('active', b === btn);
+    refreshTelemetry();
+  });
+
+  document.getElementById('openGnvitopBtn')?.addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    const prev = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '启动 gnvitop…';
+    try {
+      const res = await fetch('/api/gnvitop/start', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      }).then(r => r.json());
+      if (res?.ok && res.url) {
+        toast('gnvitop 已就绪，正在打开面板', 'ok');
+        window.open(res.url, '_blank', 'noopener');
+      } else {
+        toast('启动 gnvitop 失败：' + (res?.error || '未知错误'), 'bad');
+      }
+    } catch (err) {
+      toast('启动 gnvitop 失败：' + (err?.message || err), 'bad');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prev;
     }
   });
 

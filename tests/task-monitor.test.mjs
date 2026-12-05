@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { applyProfileToEnv, readRuntimeProfile, writeRuntimeProfile } from '../scripts/lib/runtime-profile.mjs';
-import { startTaskMonitorServer } from '../scripts/lib/task-monitor.mjs';
+import { parseVllmPrometheusMetrics, startTaskMonitorServer } from '../scripts/lib/task-monitor.mjs';
 import { createStudioShellServer } from '../apps/studio-shell/server.mjs';
 import { handlePikPakAuthRoutes, isAuthError } from '../scripts/lib/pikpak-cli.mjs';
 import http from 'node:http';
@@ -167,5 +167,49 @@ test('pikpak-cli auth helpers detect auth errors and serve status/login routes',
     assert.equal(s2.logged_in, true);
   } finally {
     await new Promise(resolve => srv.close(resolve));
+  }
+});
+
+test('task-monitor parses vLLM Prometheus metrics and exposes gnvitop status + cloud_gpu', async () => {
+  const sampleProm = [
+    '# HELP vllm:num_requests_running Number of requests currently running',
+    'vllm:num_requests_running{model_name="qwen32b"} 12',
+    'vllm:num_requests_waiting{model_name="qwen32b"} 4',
+    'vllm:gpu_cache_usage_perc{model_name="qwen32b"} 0.625',
+    'vllm:gpu_prefix_cache_hit_rate{model_name="qwen32b"} 0.842',
+    'vllm:avg_generation_throughput_toks_per_s{model_name="qwen32b"} 198.4',
+  ].join('\n');
+  const parsed = parseVllmPrometheusMetrics(sampleProm);
+  assert.equal(parsed.requests_running, 12);
+  assert.equal(parsed.requests_waiting, 4);
+  assert.equal(parsed.kv_cache_pct, 62.5);
+  assert.equal(parsed.prefix_cache_hit_pct, 84.2);
+  assert.equal(parsed.gen_toks_per_sec, 198.4);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pikpak-mon-cloud-'));
+  fs.mkdirSync(path.join(tmp, 'state'), { recursive: true });
+  fs.writeFileSync(
+    path.join(tmp, 'state', 'colab-session.json'),
+    JSON.stringify({ active: true, session: 'v14-cloud', profile: 'G4', gpu_name: 'NVIDIA RTX PRO 6000', vram_gb: 96.0 }),
+  );
+  const { server, address } = await startTaskMonitorServer({
+    root: tmp,
+    port: 0,
+    enableSystemProbes: false,
+    sampleIntervalMs: 60000,
+  });
+  try {
+    const gSt = await (await fetch(`${address}/api/gnvitop/status`)).json();
+    assert.equal(gSt.ok, true);
+    assert.equal(typeof gSt.running, 'boolean');
+
+    const tel = await (await fetch(`${address}/api/telemetry`)).json();
+    assert.equal(tel.ok, true);
+    assert.equal(tel.cloud_gpu.active, true);
+    assert.equal(tel.cloud_gpu.profile, 'G4');
+    assert.ok(tel.gnvitop && typeof tel.gnvitop.url === 'string');
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

@@ -151,6 +151,72 @@ async function sampleWinProcessesAndIgpu() {
   }
 }
 
+export function parseVllmPrometheusMetrics(text = '') {
+  const src = String(text || '');
+  if (!src.trim()) return null;
+  const pick = (patterns) => {
+    for (const pat of patterns) {
+      const m = src.match(pat);
+      if (m) {
+        const v = Number(m[1]);
+        if (Number.isFinite(v)) return v;
+      }
+    }
+    return null;
+  };
+  const running = pick([/^vllm:num_requests_running(?:\{[^}]*\})?\s+([0-9.eE+-]+)/m]);
+  const waiting = pick([/^vllm:num_requests_waiting(?:\{[^}]*\})?\s+([0-9.eE+-]+)/m]);
+  const kvCachePct = pick([
+    /^vllm:gpu_cache_usage_perc(?:\{[^}]*\})?\s+([0-9.eE+-]+)/m,
+    /^vllm:kv_cache_usage_perc(?:\{[^}]*\})?\s+([0-9.eE+-]+)/m,
+  ]);
+  let prefixHitPct = pick([
+    /^vllm:gpu_prefix_cache_hit_rate(?:\{[^}]*\})?\s+([0-9.eE+-]+)/m,
+    /^vllm:prefix_cache_hit_rate(?:\{[^}]*\})?\s+([0-9.eE+-]+)/m,
+  ]);
+  if (prefixHitPct == null) {
+    const hits = pick([/^vllm:prefix_cache_hits_total(?:\{[^}]*\})?\s+([0-9.eE+-]+)/m]);
+    const queries = pick([/^vllm:prefix_cache_queries_total(?:\{[^}]*\})?\s+([0-9.eE+-]+)/m]);
+    if (hits != null && queries != null && queries > 0) prefixHitPct = hits / queries;
+  }
+  const genToksPerSec = pick([
+    /^vllm:avg_generation_throughput_toks_per_s(?:\{[^}]*\})?\s+([0-9.eE+-]+)/m,
+  ]);
+  const genTokensTotal = pick([/^vllm:generation_tokens_total(?:\{[^}]*\})?\s+([0-9.eE+-]+)/m]);
+  if (running == null && waiting == null && kvCachePct == null && prefixHitPct == null && genToksPerSec == null && genTokensTotal == null) {
+    return null;
+  }
+  return {
+    requests_running: running,
+    requests_waiting: waiting,
+    kv_cache_pct: kvCachePct != null ? Math.round((kvCachePct <= 1 ? kvCachePct * 100 : kvCachePct) * 10) / 10 : null,
+    prefix_cache_hit_pct: prefixHitPct != null ? Math.round((prefixHitPct <= 1 ? prefixHitPct * 100 : prefixHitPct) * 10) / 10 : null,
+    gen_toks_per_sec: genToksPerSec != null ? Math.round(genToksPerSec * 10) / 10 : null,
+    gen_tokens_total: genTokensTotal,
+  };
+}
+
+function resolveGnvitopBin(root = ROOT) {
+  const venvBin = path.join(root, '.venv-vision', process.platform === 'win32' ? 'Scripts/gnvitop.exe' : 'bin/gnvitop');
+  if (fs.existsSync(venvBin)) return venvBin;
+  return null;
+}
+
+async function probeVllmMetrics(url, timeoutMs = 450) {
+  if (!url) return null;
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, { signal: ac.signal });
+    if (!resp.ok) return null;
+    return parseVllmPrometheusMetrics(await resp.text());
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function resolveActivePipeline(root = ROOT) {
   const lock = readJson(path.join(root, 'runs', '.twitter-workbench-run.lock'), null);
   let lockAlive = Boolean(lock?.pid && processAlive(Number(lock.pid)));
@@ -857,6 +923,20 @@ export async function startTaskMonitorServer({
 } = {}) {
   const sampler = new TelemetrySampler({ root, enableSystemProbes, sampleIntervalMs });
   sampler.start();
+  const gnvitopPort = Number(process.env.GNVITOP_PORT || '8794');
+  let gnvitopChild = null;
+  const gnvitopSshCfg = path.join(root, 'state', 'gnvitop-ssh.config');
+  const getGnvitopStatus = async () => {
+    const bin = resolveGnvitopBin(root);
+    const running = await pingLocalPort(gnvitopPort, '/', 400).catch(() => false);
+    return {
+      installed: Boolean(bin),
+      running,
+      port: gnvitopPort,
+      url: `http://127.0.0.1:${gnvitopPort}/`,
+      ssh_config: path.relative(root, gnvitopSshCfg).replaceAll('\\', '/'),
+    };
+  };
   let pendingCache = { key: '', ts: 0, data: null };
   const statSig = p => {
     try { const st = fs.statSync(p); return `${st.mtimeMs}:${st.size}`; } catch { return '0'; }
@@ -908,11 +988,41 @@ export async function startTaskMonitorServer({
       const services = await checkServicesStatus([8790, 8791, 8792, 8793]);
       return json(res, 200, { ok: true, services });
     }
+    if (req.method === 'GET' && url.pathname === '/api/gnvitop/status') {
+      return json(res, 200, { ok: true, ...(await getGnvitopStatus()) });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/gnvitop/start') {
+      if (!localWriteAllowed(req, server)) return json(res, 403, { ok: false, error: 'local same-origin required' });
+      const bin = resolveGnvitopBin(root);
+      if (!bin) return json(res, 404, { ok: false, error: 'GNVITOP_NOT_INSTALLED' });
+      const alreadyUp = await pingLocalPort(gnvitopPort, '/', 400).catch(() => false);
+      if (!alreadyUp) {
+        fs.mkdirSync(path.dirname(gnvitopSshCfg), { recursive: true });
+        if (!fs.existsSync(gnvitopSshCfg)) {
+          fs.writeFileSync(gnvitopSshCfg, '# Managed by 8793 task-monitor\n');
+        }
+        gnvitopChild = spawn(bin, ['--host', '127.0.0.1', '-p', String(gnvitopPort), '--no-browser', '--ssh-config', gnvitopSshCfg], {
+          cwd: root,
+          windowsHide: true,
+          stdio: 'ignore',
+        });
+        gnvitopChild.unref?.();
+        for (let i = 0; i < 10; i += 1) {
+          await new Promise(r => setTimeout(r, 250));
+          if (await pingLocalPort(gnvitopPort, '/', 300).catch(() => false)) break;
+        }
+      }
+      return json(res, 200, { ok: true, ...(await getGnvitopStatus()) });
+    }
     if (req.method === 'GET' && url.pathname === '/api/telemetry') {
       if (!sampler.history.length) await sampler.sampleOnce();
-      const [services, shellUp] = await Promise.all([
+      const cloudSession = readJson(path.join(root, 'state', 'colab-session.json'), null);
+      const vllmMetricsUrl = process.env.COLAB_VLLM_METRICS_URL || (cloudSession?.active ? 'http://127.0.0.1:8000/metrics' : '');
+      const [services, shellUp, gnvitopSt, vllmMetrics] = await Promise.all([
         checkServicesStatus([8790, 8791, 8792, 8793]).catch(() => ({})),
         pingLocalPort(8789, '/api/health', 800).catch(() => false),
+        getGnvitopStatus().catch(() => ({ installed: false, running: false, port: gnvitopPort, url: `http://127.0.0.1:${gnvitopPort}/` })),
+        enableSystemProbes && vllmMetricsUrl ? probeVllmMetrics(vllmMetricsUrl).catch(() => null) : Promise.resolve(null),
       ]);
       const pipeline = resolveActivePipeline(root);
       const liveProgress = parseLiveProgress(root, pipeline, sampler.vlmStats);
@@ -935,6 +1045,9 @@ export async function startTaskMonitorServer({
         profile: readRuntimeProfile(root),
         presets: PROFILE_PRESETS,
         services: { ...services, 8789: shellUp },
+        cloud_gpu: cloudSession,
+        vllm_metrics: vllmMetrics,
+        gnvitop: gnvitopSt,
       });
     }
     if (req.method === 'GET' && url.pathname === '/api/logs') {
@@ -1066,7 +1179,10 @@ export async function startTaskMonitorServer({
     res.end('not found');
   });
 
-  server.on('close', () => sampler.stop());
+  server.on('close', () => {
+    sampler.stop();
+    try { gnvitopChild?.kill(); } catch { /* ignore */ }
+  });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => {
