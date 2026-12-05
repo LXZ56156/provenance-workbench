@@ -290,6 +290,22 @@ def train_and_save_calibrated_model(
     tmp = out.with_suffix(".tmp.json")
     tmp.write_text(json.dumps(full_model, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(out)
+
+    # 同步拟合开放集 Split Conformal Prediction 统计标定（目标误判率 alpha <= 0.5%）
+    if oof_probs:
+        try:
+            try:
+                from .v14_conformal import fit_split_conformal, save_conformal_calibration
+            except ImportError:
+                from v14_conformal import fit_split_conformal, save_conformal_calibration  # type: ignore
+            key_to_y = dict(zip(keys, y.tolist()))
+            pos_oof = [p for k_i, p in oof_probs.items() if key_to_y.get(k_i) == 1]
+            neg_oof = [p for k_i, p in oof_probs.items() if key_to_y.get(k_i) == 0]
+            cal = fit_split_conformal(pos_oof, neg_oof, alpha=0.005, min_prob_floor=0.72)
+            save_conformal_calibration(cal, out.with_name("conformal_calibration.json"))
+            full_model["conformal"] = cal
+        except Exception:
+            pass
     return full_model, oof_probs
 
 
@@ -421,6 +437,25 @@ def apply_v14_scoring_and_guardrails(
         prob_runner_up=p2,
         config=active_model.get("guardrails"),
     )
+
+    # 开放集 Split Conformal Prediction 候选集 C_alpha(x) 评估与分流
+    conformal_info: dict[str, Any] | None = None
+    try:
+        try:
+            from .v14_conformal import load_conformal_calibration, predict_conformal_set
+        except ImportError:
+            from v14_conformal import load_conformal_calibration, predict_conformal_set  # type: ignore
+        cal_cfg = active_model.get("conformal") or load_conformal_calibration()
+        if isinstance(cal_cfg, dict):
+            conformal_info = predict_conformal_set(cands, cal_cfg, prob_key="v14_prob")
+            entry["conformal"] = conformal_info
+            if conformal_info["set_size"] >= 2 and not best.get("user_ground_truth"):
+                triggered.append(f"G9_CONFORMAL_AMBIGUOUS(set={conformal_info['set_size']})")
+                allowed = False
+            elif conformal_info["set_size"] == 0:
+                entry["out_of_catalog_suspect"] = True
+    except Exception:
+        pass
 
     # 即使 VLM 给了 EXACT_MATCH，也不能违反 G1（人脸冲突）或 G2（摄影棚陷阱）
     hard_veto = any(r.startswith(("G1_", "G2_", "G6_")) for r in triggered)

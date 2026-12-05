@@ -212,3 +212,131 @@ def parse_v14_forensic_verdict(raw_text: str) -> dict[str, Any]:
         "dimensions": {k: data.get(k) for k in V14_FORENSIC_DIMENSIONS},
         "counterfactual_contradictions": contradictions,
     }
+
+
+def build_hd_2x2_panel(
+    images: Sequence[str | Path],
+    *,
+    labels: Sequence[str] | None = None,
+    header: str = "",
+    canvas_size: tuple[int, int] = (1280, 1024),
+) -> bytes:
+    """构建单侧高清 2x2 面板（供 8192 上下文独立双图/多图输入，避免 4x2 过度压缩模糊细节）。"""
+    width, height = canvas_size
+    bar_h = 40 if header else 0
+    pad = 8
+    cell_w = (width - pad * 3) // 2
+    cell_h = (height - bar_h - pad * 3) // 2
+    canvas = Image.new("RGB", (width, height), (16, 16, 18))
+    draw = ImageDraw.Draw(canvas)
+    if header:
+        draw.rectangle([(0, 0), (width, bar_h)], fill=(28, 32, 42))
+        draw.text((12, 12), header[:140], fill=(245, 225, 130))
+    slots = [
+        (pad, bar_h + pad),
+        (pad * 2 + cell_w, bar_h + pad),
+        (pad, bar_h + pad * 2 + cell_h),
+        (pad * 2 + cell_w, bar_h + pad * 2 + cell_h),
+    ]
+    for idx, (cx, cy) in enumerate(slots):
+        if idx < len(images) and _resolve(images[idx]).exists():
+            try:
+                im = Image.open(_resolve(images[idx]))
+                canvas.paste(_fit_cell(im, cell_w, cell_h), (cx, cy))
+            except Exception:
+                pass
+        lbl = labels[idx] if (labels and idx < len(labels)) else f"View#{idx + 1}"
+        draw.rectangle([(cx, cy), (cx + 128, cy + 22)], fill=(0, 0, 0))
+        draw.text((cx + 5, cy + 4), lbl[:20], fill=(255, 220, 100))
+    buf = io.BytesIO()
+    canvas.save(buf, format="JPEG", quality=92)
+    return buf.getvalue()
+
+
+def aggregate_self_consistency_votes(
+    votes: Sequence[dict[str, Any]],
+    *,
+    min_consensus: float = 0.66,
+) -> dict[str, Any]:
+    """VLM Test-Time Scaling：多轮独立采样共识投票聚合（任何单轮命中纹身/人脸冲突一票否决）。"""
+    valid = [v for v in votes if isinstance(v, dict) and v.get("ok")]
+    if not valid:
+        return {
+            "ok": False,
+            "verdict": "UNCERTAIN",
+            "confidence": 0.0,
+            "auto_eligible": False,
+            "guardrail_triggered": "sc_no_valid_votes",
+            "vote_count": 0,
+        }
+    n = len(valid)
+    # 任意单轮触发纹身/人脸硬冲突 → 一票否决
+    for v in valid:
+        g = str(v.get("guardrail_triggered") or "")
+        if g in ("v14_vlm_body_marks_conflict", "v14_vlm_face_conflict"):
+            return {
+                "ok": True,
+                "verdict": "REJECTED",
+                "confidence": round(max(float(x.get("confidence") or 0.0) for x in valid), 4),
+                "auto_eligible": False,
+                "guardrail_triggered": f"sc_veto:{g}",
+                "vote_count": n,
+                "votes": [str(x.get("verdict")) for x in valid],
+            }
+    counts: dict[str, int] = {}
+    for v in valid:
+        vd = str(v.get("verdict") or "UNCERTAIN").upper()
+        counts[vd] = counts.get(vd, 0) + 1
+    top_verdict, top_cnt = max(counts.items(), key=lambda kv: kv[1])
+    ratio = top_cnt / n
+    win_confs = [float(x.get("confidence") or 0.0) for x in valid if str(x.get("verdict") or "").upper() == top_verdict]
+    mean_conf = round(sum(win_confs) / max(1, len(win_confs)), 4)
+    if top_verdict == "EXACT_MATCH" and ratio >= float(min_consensus) and mean_conf >= 0.88:
+        return {
+            "ok": True,
+            "verdict": "EXACT_MATCH",
+            "confidence": mean_conf,
+            "auto_eligible": True,
+            "guardrail_triggered": None,
+            "consensus_ratio": round(ratio, 3),
+            "vote_count": n,
+            "votes": [str(x.get("verdict")) for x in valid],
+        }
+    final_v = top_verdict if (ratio >= float(min_consensus) and top_verdict != "EXACT_MATCH") else "UNCERTAIN"
+    return {
+        "ok": True,
+        "verdict": final_v,
+        "confidence": mean_conf,
+        "auto_eligible": False,
+        "guardrail_triggered": None if final_v != "UNCERTAIN" else f"sc_split_consensus({top_cnt}/{n})",
+        "consensus_ratio": round(ratio, 3),
+        "vote_count": n,
+        "votes": [str(x.get("verdict")) for x in valid],
+    }
+
+
+def parse_pairwise_duel_verdict(raw_text: str) -> dict[str, Any]:
+    """解析 Top-1 vs Top-2 Pairwise 淘汰赛 JSON 输出。"""
+    text = str(raw_text or "").strip()
+    if "```" in text:
+        s, e = text.find("{"), text.rfind("}")
+        if s != -1 and e > s:
+            text = text[s : e + 1]
+    try:
+        data = json.loads(text)
+    except Exception:
+        return {"ok": False, "winner": "NEITHER", "confidence": 0.0, "decisive_anchors": [], "reason": "json_parse_failed"}
+    winner = str(data.get("winner") or "NEITHER").upper()
+    if winner not in ("A", "B", "NEITHER"):
+        winner = "NEITHER"
+    try:
+        conf = max(0.0, min(1.0, float(data.get("confidence", 0.0))))
+    except (TypeError, ValueError):
+        conf = 0.0
+    return {
+        "ok": True,
+        "winner": winner,
+        "confidence": round(conf, 4),
+        "decisive_anchors": list(data.get("decisive_anchors") or []),
+        "reason": str(data.get("reason") or ""),
+    }

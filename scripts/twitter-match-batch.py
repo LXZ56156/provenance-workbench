@@ -574,11 +574,12 @@ def decision_with_feedback(conn: sqlite3.Connection, task: dict, decision: dict,
 def write_json_atomic(path: Path, value) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f"{path.name}.tmp-{os.getpid()}-{time.time_ns()}")
-    payload = json.dumps(value, ensure_ascii=False, indent=1) + "\n"
     last_error: PermissionError | None = None
     for _ in range(100):
         try:
-            temporary.write_text(payload, encoding="utf-8")
+            with temporary.open("w", encoding="utf-8", newline="\n") as fp:
+                json.dump(value, fp, ensure_ascii=False, indent=1)
+                fp.write("\n")
             temporary.replace(path)
             return
         except PermissionError as error:
@@ -1211,22 +1212,36 @@ def rows_from_visual_index(frames: list[str], conn: sqlite3.Connection,
             unload_embedder,
         )
         if DEFAULT_V4_INDEX_BIN.exists() and is_qwen_embed_available():
-            valid_pairs: list[tuple[str, str]] = []
+            try:
+                from lib.v14_feature_cache import get_cached_embedding, put_cached_embedding
+            except Exception:
+                get_cached_embedding = None  # type: ignore
+                put_cached_embedding = None  # type: ignore
+            valid_keys: list[str] = []
             for f in frames:
-                raw_norm = str(f).replace("\\", "/")
                 fp = ROOT / f if not Path(f).is_absolute() else Path(f)
                 if fp.exists():
-                    valid_pairs.append((raw_norm, str(fp.resolve()).replace("\\", "/")))
-            missing_abs = [ap for rn, ap in valid_pairs if rn not in _V4_EMB_CACHE and ap not in _V4_EMB_CACHE]
+                    ap = _v4_cache_key(fp)
+                    valid_keys.append(ap)
+                    if ap not in _V4_EMB_CACHE and get_cached_embedding is not None:
+                        cv = get_cached_embedding(fp, kind="qwen3_vl_emb", version="2b_bf16_v1")
+                        if cv is not None:
+                            bounded_dict_put(_V4_EMB_CACHE, ap, cv, max_entries=_V4_EMB_CACHE_MAX)
+            missing_abs = [ap for ap in valid_keys if ap not in _V4_EMB_CACHE]
             if missing_abs:
+                print(
+                    f"[warn] _V4_EMB_CACHE 未命中 {len(missing_abs)} 帧（cache={len(_V4_EMB_CACHE)}/{_V4_EMB_CACHE_MAX}），触发循环内补算",
+                    flush=True,
+                )
                 vecs = extract_qwen_embeddings_batch(missing_abs)
                 for ap, v in zip(missing_abs, vecs):
-                    _V4_EMB_CACHE[ap] = v
+                    bounded_dict_put(_V4_EMB_CACHE, ap, v, max_entries=_V4_EMB_CACHE_MAX)
+                    if v is not None and put_cached_embedding is not None:
+                        put_cached_embedding(ap, v, kind="qwen3_vl_emb", version="2b_bf16_v1")
                 unload_embedder()
-            for rn, ap in valid_pairs:
-                vec = _V4_EMB_CACHE.get(rn) if rn in _V4_EMB_CACHE else _V4_EMB_CACHE.get(ap)
+            for ap in valid_keys:
+                vec = _V4_EMB_CACHE.get(ap)
                 if vec is not None:
-                    _V4_EMB_CACHE.setdefault(rn, vec)
                     q_embs.append((ap, vec))
             search_fn = lambda qv, **kw: search_v4_visual_index(qv, top_k=kw.get("top_k", 30))
             use_v4 = True
@@ -1559,6 +1574,17 @@ _SIGLIP_INDEX_LOOKUP = None
 _SIGLIP_EMB_CACHE: dict[str, np.ndarray | None] = {}
 _V4_INDEX_LOOKUP = None
 _V4_EMB_CACHE: dict[str, np.ndarray | None] = {}
+_V4_EMB_CACHE_MAX = 5000
+
+
+def _v4_cache_key(path: str | Path) -> str:
+    """将帧路径统一归一化为绝对路径正斜杠 key，彻底消除相对/绝对路径双写。"""
+    p = Path(path)
+    fp = p if p.is_absolute() else (ROOT / p)
+    try:
+        return str(fp.resolve()).replace("\\", "/")
+    except Exception:
+        return str(fp).replace("\\", "/")
 
 
 def _get_visual_prefilter_lookup():
@@ -1605,6 +1631,7 @@ def _get_visual_prefilter_lookup():
 
 def precompute_v4_frame_embeddings(frame_paths: list[str], batch_size: int = 8) -> int:
     """批量预提取全部目标帧的 Qwen3-VL 向量并立刻释放 4GB 显存，杜绝 Phase A 显存争抢。"""
+    global _V4_EMB_CACHE_MAX
     try:
         from lib.qwen_vl_retrieval import (
             DEFAULT_V4_INDEX_BIN,
@@ -1617,30 +1644,45 @@ def precompute_v4_frame_embeddings(frame_paths: list[str], batch_size: int = 8) 
     if not (DEFAULT_V4_INDEX_BIN.exists() and is_qwen_embed_available()):
         return 0
 
-    to_extract: list[tuple[str, str]] = []
+    try:
+        from lib.v14_feature_cache import get_cached_embedding, put_cached_embedding
+    except Exception:
+        get_cached_embedding = None  # type: ignore
+        put_cached_embedding = None  # type: ignore
+
+    to_extract: list[str] = []
     seen_abs: set[str] = set()
+    _V4_EMB_CACHE_MAX = max(_V4_EMB_CACHE_MAX, 5000, len(_V4_EMB_CACHE) + len(frame_paths) + 500)
     for f in frame_paths:
-        raw_norm = str(f).replace("\\", "/")
         fp = ROOT / f if not Path(f).is_absolute() else Path(f)
         if not fp.exists():
             continue
-        abs_norm = str(fp.resolve()).replace("\\", "/")
-        if raw_norm in _V4_EMB_CACHE or abs_norm in _V4_EMB_CACHE or abs_norm in seen_abs:
+        abs_norm = _v4_cache_key(fp)
+        if abs_norm in _V4_EMB_CACHE or abs_norm in seen_abs:
             continue
+        if get_cached_embedding is not None:
+            cached_v = get_cached_embedding(fp, kind="qwen3_vl_emb", version="2b_bf16_v1")
+            if cached_v is not None:
+                bounded_dict_put(_V4_EMB_CACHE, abs_norm, cached_v, max_entries=_V4_EMB_CACHE_MAX)
+                seen_abs.add(abs_norm)
+                continue
         seen_abs.add(abs_norm)
-        to_extract.append((raw_norm, abs_norm))
+        to_extract.append(abs_norm)
 
     if not to_extract:
         return 0
 
+    # 动态扩容上限，确保全量预提取帧 100% 留存不淘汰，彻底杜绝逐任务重载 4GB 模型
+    _V4_EMB_CACHE_MAX = max(_V4_EMB_CACHE_MAX, 5000, len(_V4_EMB_CACHE) + len(to_extract) + 500)
     extracted = 0
     for i in range(0, len(to_extract), batch_size):
         chunk = to_extract[i : i + batch_size]
-        vecs = extract_qwen_embeddings_batch([ap for _, ap in chunk])
-        for (rn, ap), v in zip(chunk, vecs):
-            bounded_dict_put(_V4_EMB_CACHE, rn, v, max_entries=1200)
-            bounded_dict_put(_V4_EMB_CACHE, ap, v, max_entries=1200)
+        vecs = extract_qwen_embeddings_batch(chunk)
+        for ap, v in zip(chunk, vecs):
+            bounded_dict_put(_V4_EMB_CACHE, ap, v, max_entries=_V4_EMB_CACHE_MAX)
             if v is not None:
+                if put_cached_embedding is not None:
+                    put_cached_embedding(ap, v, kind="qwen3_vl_emb", version="2b_bf16_v1")
                 extracted += 1
     unload_embedder()
     return extracted
@@ -1658,14 +1700,16 @@ def _get_prefilter_emb(kind: str, img_path: str | Path, matrix=None, path_map: d
         except Exception:
             pass
     cache = _V4_EMB_CACHE if kind == "v4_qwen" else _SIGLIP_EMB_CACHE
-    if norm in cache:
-        return cache[norm]
-    try:
-        abs_norm = str(Path(img_path).resolve()).replace("\\", "/")
-        if abs_norm in cache:
-            return cache[abs_norm]
-    except Exception:
-        pass
+    cache_key = _v4_cache_key(img_path) if kind == "v4_qwen" else norm
+    if cache_key in cache:
+        return cache[cache_key]
+    if kind != "v4_qwen":
+        try:
+            abs_norm = str(Path(img_path).resolve()).replace("\\", "/")
+            if abs_norm in cache:
+                return cache[abs_norm]
+        except Exception:
+            pass
     if not allow_gpu_extract:
         return None
     vec = None
@@ -1679,7 +1723,8 @@ def _get_prefilter_emb(kind: str, img_path: str | Path, matrix=None, path_map: d
             vec = extract_siglip_embedding(img_path)
     except Exception:
         vec = None
-    return bounded_dict_put(cache, norm, vec, max_entries=1200)
+    max_cap = _V4_EMB_CACHE_MAX if kind == "v4_qwen" else 1200
+    return bounded_dict_put(cache, cache_key, vec, max_entries=max_cap)
 
 
 def clear_phase_a_caches() -> None:
@@ -2861,7 +2906,8 @@ def main() -> None:
         import subprocess
         print(">>> 启用阶段进程隔离：先在独立子进程执行 Phase A+B（结束后归零全部 PyTorch/CUDA Commit）...", flush=True)
         ab_cmd = [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], "--phase-ab-only"]
-        ab_res = subprocess.run(ab_cmd, check=False)
+        ab_env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+        ab_res = subprocess.run(ab_cmd, check=False, env=ab_env)
         if ab_res.returncode == 75:
             print("[pause] Phase A+B 子进程已安全暂停并落盘，主进程优雅退出。", flush=True)
             sys.exit(75)
@@ -2973,7 +3019,7 @@ def main() -> None:
     total = len(tasks)
     vlm_pending: list[tuple[str, bool]] = []
     # Phase A0: 统一单次加载 Qwen3-VL-Embedding-2B 预提取全部待处理任务的目标帧向量后立刻卸载，腾空 4GB 显存给 InsightFace+LoFTR
-    if not phase_c_mode:
+    if not phase_c_mode and os.environ.get("V14_SKIP_PHASE_A0") != "1":
         try:
             from lib.local_vlm_server import stop_local_vlm_server
             stop_local_vlm_server()
@@ -3283,6 +3329,7 @@ def main() -> None:
                                     frames,
                                     actor_hints=actor_hints_v14,
                                     detected_studios=detected_v14,
+                                    conn=conn,
                                     top_n=40,
                                 )
                                 for fh in faiss_hits:
@@ -3294,6 +3341,7 @@ def main() -> None:
                                     co_hits = query_cast_cooccurrence(
                                         actor_hints_v14,
                                         studio_filter=detected_v14,
+                                        conn=conn,
                                         limit=20,
                                     )
                                     for ch in co_hits:
@@ -3348,7 +3396,10 @@ def main() -> None:
                 entry = blocked_entry(task, [], "error", f"{type(error).__name__}: {error}")
                 entry["updated_at_utc"] = utc_now()
                 results_by_id[task_id] = entry
-            persist(status="running")
+            if processed % 10 == 0 or index == total:
+                persist(status="running")
+            else:
+                persist_state(status="running")
             print(f"[{index}/{total}] {task_id} {entry['stage']} {entry.get('reason') or ''}",
                   flush=True)
             gc.collect()
@@ -3362,6 +3413,10 @@ def main() -> None:
             sleep_s = max(0.0, float(eff_now.get("phase_a_sleep_ms", 600)) / 1000.0)
             if sleep_s > 0:
                 time.sleep(sleep_s)
+
+        # Phase A 结束强制刷盘一次，确保所有未满 10 条的尾批结果落盘到 results.json
+        if not phase_c_mode and processed > 0 and (processed % 10 != 0):
+            persist(status="running")
 
         # Phase B：卸载 Phase A 的 ONNX/LoFTR 显存与大体积缓存后，单次加载 Qwen3-VL-Reranker-2B 对 Top-15 做 Cross-Attention 精排
         if not phase_c_mode:
@@ -3501,7 +3556,10 @@ def main() -> None:
                         results_by_id[tid], vlm_res, has_isolate=isolate_map.get(tid, False)
                     )
                     results_by_id[tid]["updated_at_utc"] = utc_now()
-                    persist(status="running")
+                    if done_vlm % 5 == 0 or done_vlm == len(vlm_pending):
+                        persist(status="running")
+                    else:
+                        persist_state(status="running")
                     v_meta = results_by_id[tid].get("vlm") or {}
                     print(
                         f"[VLM {done_vlm}/{len(vlm_pending)}] {tid} -> {results_by_id[tid]['stage']} "
@@ -3564,7 +3622,10 @@ def main() -> None:
                             )
                             results_by_id[tid]["vlm_escalated"] = True
                             results_by_id[tid]["updated_at_utc"] = utc_now()
-                            persist(status="running")
+                            if e_idx % 5 == 0 or e_idx == len(escalate_ids):
+                                persist(status="running")
+                            else:
+                                persist_state(status="running")
                             hv = results_by_id[tid].get("vlm") or {}
                             print(
                                 f"[VLM-35B {e_idx}/{len(escalate_ids)}] {tid} -> {results_by_id[tid]['stage']} "

@@ -166,7 +166,10 @@ if (!flag('no-batch')) {
     const logHandle = fs.openSync(logFile, 'a');
     fs.writeSync(logHandle, `\n--- launcher ${new Date().toISOString()} ---\n`);
     batch = spawn(python, batchArgs, {
-      cwd: ROOT, stdio: ['ignore', logHandle, logHandle], windowsHide: true,
+      cwd: ROOT,
+      stdio: ['ignore', logHandle, logHandle],
+      windowsHide: true,
+      env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
     });
     fs.closeSync(logHandle);
     fs.writeFileSync(lockFile, JSON.stringify({

@@ -109,6 +109,7 @@ def query_cast_cooccurrence(
     *,
     studio_filter: Sequence[str] | None = None,
     db_path: Path | None = None,
+    conn: sqlite3.Connection | None = None,
     limit: int = 40,
 ) -> list[dict[str, Any]]:
     """根据检出的演员/搭档集合反查 catalog.sqlite 共现场次（含 0 预览图场次）。
@@ -125,14 +126,20 @@ def query_cast_cooccurrence(
     if not cleaned:
         return []
 
-    db = db_path or CATALOG_DB_PATH
-    if not db.exists():
-        return []
-
     studio_set = {s.strip().lower() for s in (studio_filter or []) if s and s.strip()}
-    conn = sqlite3.connect(str(db))
-    conn.row_factory = sqlite3.Row
+    owns_conn = conn is None
+    if owns_conn:
+        db = db_path or CATALOG_DB_PATH
+        if not db.exists():
+            return []
+        active_conn = sqlite3.connect(str(db))
+        prev_row_factory = None
+    else:
+        active_conn = conn
+        prev_row_factory = active_conn.row_factory
+    active_conn.row_factory = sqlite3.Row
     try:
+        conn = active_conn
         # 1) 通过 performers + performer_aliases 解析标准 performer_id 与别名集合
         placeholders = ",".join("?" for _ in cleaned)
         perf_rows = conn.execute(
@@ -232,7 +239,10 @@ def query_cast_cooccurrence(
         )
         return results[:limit]
     finally:
-        conn.close()
+        if owns_conn:
+            active_conn.close()
+        else:
+            active_conn.row_factory = prev_row_factory
 
 
 # ==============================================================================
@@ -294,13 +304,23 @@ def compute_studio_bg_idf(
     return idf_map
 
 
+_STUDIO_BG_IDF_CACHE: dict[str, tuple[float, dict[str, dict[str, Any]]]] = {}
+
+
 def load_studio_bg_idf(index_dir: Path | None = None) -> dict[str, dict[str, Any]]:
     p = (index_dir or V14_INDEX_DIR) / "studio_bg_idf.json"
     if not p.exists():
         return {}
     try:
+        key = str(p.resolve())
+        mtime = p.stat().st_mtime
+        cached = _STUDIO_BG_IDF_CACHE.get(key)
+        if cached is not None and cached[0] == mtime:
+            return cached[1]
         data = json.loads(p.read_text(encoding="utf-8"))
-        return data.get("scenes", data) if isinstance(data, dict) else {}
+        result = data.get("scenes", data) if isinstance(data, dict) else {}
+        _STUDIO_BG_IDF_CACHE[key] = (mtime, result)
+        return result
     except Exception:
         return {}
 
@@ -731,6 +751,74 @@ def _load_faiss_channel(stem: str, index_dir: Path | None = None) -> tuple[Any, 
         return None
 
 
+def _get_or_extract_dino_bg_vectors(
+    frame_paths: Sequence[str | Path],
+    *,
+    bg_imgs_cache: list[Image.Image] | None = None,
+    batch_size: int = 8,
+) -> np.ndarray:
+    """优先从 feature_cache.sqlite 读取去人纯背景 DINO 向量，仅对未命中帧调用模型并写回缓存。"""
+    try:
+        from .v14_feature_cache import get_cached_embedding, put_cached_embedding
+    except ImportError:
+        from v14_feature_cache import get_cached_embedding, put_cached_embedding  # type: ignore
+
+    vecs: list[np.ndarray | None] = [None] * len(frame_paths)
+    miss_indices: list[int] = []
+    miss_imgs: list[Image.Image] = []
+    for idx_i, fp in enumerate(frame_paths):
+        cached = get_cached_embedding(fp, kind="dinov3_bg_emb", version="v1")
+        if cached is not None:
+            vecs[idx_i] = cached
+        else:
+            dec = make_decoupled_pil_images(fp)
+            if dec is not None:
+                miss_indices.append(idx_i)
+                miss_imgs.append(dec[1])
+    if miss_imgs:
+        extracted = extract_dino_embeddings_batch(miss_imgs, batch_size=batch_size)
+        for idx_i, vec in zip(miss_indices, extracted):
+            vecs[idx_i] = vec
+            put_cached_embedding(frame_paths[idx_i], vec, kind="dinov3_bg_emb", version="v1")
+        _unload_dino_only()
+    valid = [v for v in vecs if v is not None]
+    return np.stack(valid, axis=0) if valid else np.zeros((0, 1), dtype=np.float32)
+
+
+def _get_or_extract_siglip2_fg_vectors(
+    frame_paths: Sequence[str | Path],
+    *,
+    fg_imgs_cache: list[Image.Image] | None = None,
+    batch_size: int = 8,
+) -> np.ndarray:
+    """优先从 feature_cache.sqlite 读取纯服饰 SigLIP2 向量，仅对未命中帧调用模型并写回缓存。"""
+    try:
+        from .v14_feature_cache import get_cached_embedding, put_cached_embedding
+    except ImportError:
+        from v14_feature_cache import get_cached_embedding, put_cached_embedding  # type: ignore
+
+    vecs: list[np.ndarray | None] = [None] * len(frame_paths)
+    miss_indices: list[int] = []
+    miss_imgs: list[Image.Image] = []
+    for idx_i, fp in enumerate(frame_paths):
+        cached = get_cached_embedding(fp, kind="siglip2_fg_emb", version="v1")
+        if cached is not None:
+            vecs[idx_i] = cached
+        else:
+            dec = make_decoupled_pil_images(fp)
+            if dec is not None:
+                miss_indices.append(idx_i)
+                miss_imgs.append(dec[2])
+    if miss_imgs:
+        extracted = extract_siglip2_image_embeddings(miss_imgs, batch_size=batch_size)
+        for idx_i, vec in zip(miss_indices, extracted):
+            vecs[idx_i] = vec
+            put_cached_embedding(frame_paths[idx_i], vec, kind="siglip2_fg_emb", version="v1")
+        _unload_siglip2_only()
+    valid = [v for v in vecs if v is not None]
+    return np.stack(valid, axis=0) if valid else np.zeros((0, 1), dtype=np.float32)
+
+
 def recall_v14_faiss_candidates(
     query_frames: Sequence[str | Path],
     *,
@@ -738,81 +826,106 @@ def recall_v14_faiss_candidates(
     detected_studios: Sequence[str] | None = None,
     index_dir: Path | None = None,
     db_path: Path | None = None,
+    conn: sqlite3.Connection | None = None,
     top_n: int = 40,
 ) -> list[dict[str, Any]]:
     """V14 Stage 2 完整多路解耦召回（纯背景 DINOv3+IDF / 服饰 SigLIP2 / 图文 SigLIP2 / 演员共现）。"""
     base = index_dir or V14_INDEX_DIR
     idf_map = load_studio_bg_idf(base)
     ranked_lists: dict[str, list[tuple[str, float]]] = {}
-
     bg_imgs: list[Image.Image] = []
     fg_imgs: list[Image.Image] = []
-    for qf in list(query_frames)[:12]:
-        dec = make_decoupled_pil_images(qf)
-        if dec is not None:
-            bg_imgs.append(dec[1])
-            fg_imgs.append(dec[2])
-    # 抠图完成后立即释放 SegFormer/U2Net ONNX CUDA 显存，避免与后续 DINOv3/SigLIP2/ALIKED 叠加
-    try:
-        from .scene_decoupler import unload_segmenters
-        unload_segmenters()
-    except Exception:
-        pass
 
-    # 路 1：去人纯背景 DINOv3 + 影棚 IDF 降权（跑完立即释放 DINOv3 显存，杜绝与 SigLIP2/ALIKED 叠加）
+    # 路 1：去人纯背景 DINOv3 + 影棚 IDF 降权 + VSC22 Score Normalization + k-reciprocal 重排
     dino_ch = _load_faiss_channel("dinov3_bg", base)
-    if dino_ch is not None and bg_imgs:
+    if dino_ch is not None and query_frames:
+        try:
+            from .v14_precision_rerank import k_reciprocal_rerank, symmetric_chamfer_maxsim, vsc22_score_normalize
+        except ImportError:
+            from v14_precision_rerank import k_reciprocal_rerank, symmetric_chamfer_maxsim, vsc22_score_normalize  # type: ignore
         idx, rows = dino_ch
-        q_vecs = extract_dino_embeddings_batch(bg_imgs, batch_size=8)
-        sims, nbrs = idx.search(np.ascontiguousarray(q_vecs, dtype=np.float32), min(80, len(rows)))
-        best_by_sid: dict[str, float] = {}
-        for q_i in range(len(q_vecs)):
-            for sv, ni in zip(sims[q_i], nbrs[q_i]):
-                if ni < 0 or ni >= len(rows):
-                    continue
-                sid = str(rows[int(ni)]["scene_id"])
-                w_idf = float((idf_map.get(sid) or {}).get("idf_weight", 1.0))
-                eff = float(sv) * (0.4 + 0.6 * w_idf)
-                if eff > best_by_sid.get(sid, -1.0):
-                    best_by_sid[sid] = eff
-        ranked_lists["dinov3_bg"] = sorted(best_by_sid.items(), key=lambda kv: kv[1], reverse=True)[:80]
-        _unload_dino_only()
+        q_vecs = _get_or_extract_dino_bg_vectors(list(query_frames)[:12], bg_imgs_cache=bg_imgs)
+        if len(q_vecs) > 0:
+            q32 = np.ascontiguousarray(q_vecs, dtype=np.float32)
+            k_search = min(80, len(rows))
+            sims, nbrs = idx.search(q32, k_search)
+            # VSC22 Score Normalization：扣除每个查询帧在背景库尾段 Top-K 的平均 hubness 偏置，瓦解 G2 影棚陷阱
+            bg_tail = sims[:, max(1, k_search // 2) :] if k_search >= 10 else sims
+            norm_sims = vsc22_score_normalize(sims, bg_tail, beta=0.35)
+            scene_vec_idxs: dict[str, list[int]] = defaultdict(list)
+            best_by_sid: dict[str, float] = {}
+            for q_i in range(len(q32)):
+                for sv, nsv, ni in zip(sims[q_i], norm_sims[q_i], nbrs[q_i]):
+                    if ni < 0 or ni >= len(rows):
+                        continue
+                    sid = str(rows[int(ni)]["scene_id"])
+                    if len(scene_vec_idxs[sid]) < 6 and int(ni) not in scene_vec_idxs[sid]:
+                        scene_vec_idxs[sid].append(int(ni))
+                    w_idf = float((idf_map.get(sid) or {}).get("idf_weight", 1.0))
+                    # 融合原始分与 VSC22 去偏分并叠加影棚 IDF 降权
+                    eff = (0.55 * float(sv) + 0.45 * max(0.0, float(nsv) + 0.35)) * (0.4 + 0.6 * w_idf)
+                    if eff > best_by_sid.get(sid, -1.0):
+                        best_by_sid[sid] = eff
+            top_sids = [sid for sid, _ in sorted(best_by_sid.items(), key=lambda kv: kv[1], reverse=True)[:80]]
+            # 对 Top-80 候选执行对称 Chamfer/MaxSim 多帧集合匹配 + k-reciprocal 互近邻拓扑重排（纯 CPU）
+            try:
+                gal_vecs = []
+                valid_sids = []
+                chamfer_scores: dict[str, float] = {}
+                for sid in top_sids:
+                    nidxs = scene_vec_idxs.get(sid) or []
+                    c_mat = np.stack([idx.reconstruct(i) for i in nidxs], axis=0)
+                    chamfer_scores[sid] = symmetric_chamfer_maxsim(q32, c_mat)
+                    gal_vecs.append(np.mean(c_mat, axis=0))
+                    valid_sids.append(sid)
+                if len(valid_sids) >= 4:
+                    q_mean = np.mean(q32, axis=0)
+                    kr_scores = k_reciprocal_rerank(q_mean, np.stack(gal_vecs, axis=0), k1=min(20, len(valid_sids) - 1), k2=6)
+                    for sid, kr_s in zip(valid_sids, kr_scores):
+                        w_idf = float((idf_map.get(sid) or {}).get("idf_weight", 1.0))
+                        ch_s = chamfer_scores.get(sid, best_by_sid[sid])
+                        best_by_sid[sid] = 0.50 * best_by_sid[sid] + 0.30 * (ch_s * (0.4 + 0.6 * w_idf)) + 0.20 * float(kr_s)
+            except Exception:
+                pass
+            ranked_lists["dinov3_bg"] = sorted(best_by_sid.items(), key=lambda kv: kv[1], reverse=True)[:80]
 
-    # 路 2 & 3：SigLIP2 前景服饰图-图 + 跨模态图-文（跑完立即释放 SigLIP2 显存）
+    # 路 2 & 3：SigLIP2 前景服饰图-图 + 跨模态图-文（优先命中 feature_cache.sqlite，0 模型加载）
     outfit_ch = _load_faiss_channel("siglip2_outfit", base)
     text_ch = _load_faiss_channel("siglip2_text", base)
-    if (outfit_ch is not None or text_ch is not None) and fg_imgs:
-        q_svecs = extract_siglip2_image_embeddings(fg_imgs, batch_size=8)
-        q_s32 = np.ascontiguousarray(q_svecs, dtype=np.float32)
-        if outfit_ch is not None:
-            idx, rows = outfit_ch
-            sims, nbrs = idx.search(q_s32, min(80, len(rows)))
-            best_o: dict[str, float] = {}
-            for q_i in range(len(q_s32)):
-                for sv, ni in zip(sims[q_i], nbrs[q_i]):
-                    if ni < 0 or ni >= len(rows):
-                        continue
-                    sid = str(rows[int(ni)]["scene_id"])
-                    if float(sv) > best_o.get(sid, -1.0):
-                        best_o[sid] = float(sv)
-            ranked_lists["siglip2_outfit"] = sorted(best_o.items(), key=lambda kv: kv[1], reverse=True)[:80]
-        if text_ch is not None:
-            idx, rows = text_ch
-            sims, nbrs = idx.search(q_s32, min(60, len(rows)))
-            best_t: dict[str, float] = {}
-            for q_i in range(len(q_s32)):
-                for sv, ni in zip(sims[q_i], nbrs[q_i]):
-                    if ni < 0 or ni >= len(rows):
-                        continue
-                    sid = str(rows[int(ni)]["scene_id"])
-                    if float(sv) > best_t.get(sid, -1.0):
-                        best_t[sid] = float(sv)
-            ranked_lists["siglip2_text"] = sorted(best_t.items(), key=lambda kv: kv[1], reverse=True)[:60]
-        _unload_siglip2_only()
+    if (outfit_ch is not None or text_ch is not None) and query_frames:
+        q_svecs = _get_or_extract_siglip2_fg_vectors(list(query_frames)[:12], fg_imgs_cache=fg_imgs)
+        if len(q_svecs) > 0:
+            q_s32 = np.ascontiguousarray(q_svecs, dtype=np.float32)
+            if outfit_ch is not None:
+                idx, rows = outfit_ch
+                sims, nbrs = idx.search(q_s32, min(80, len(rows)))
+                best_o: dict[str, float] = {}
+                for q_i in range(len(q_s32)):
+                    for sv, ni in zip(sims[q_i], nbrs[q_i]):
+                        if ni < 0 or ni >= len(rows):
+                            continue
+                        sid = str(rows[int(ni)]["scene_id"])
+                        if float(sv) > best_o.get(sid, -1.0):
+                            best_o[sid] = float(sv)
+                ranked_lists["siglip2_outfit"] = sorted(best_o.items(), key=lambda kv: kv[1], reverse=True)[:80]
+            if text_ch is not None:
+                idx, rows = text_ch
+                sims, nbrs = idx.search(q_s32, min(60, len(rows)))
+                best_t: dict[str, float] = {}
+                for q_i in range(len(q_s32)):
+                    for sv, ni in zip(sims[q_i], nbrs[q_i]):
+                        if ni < 0 or ni >= len(rows):
+                            continue
+                        sid = str(rows[int(ni)]["scene_id"])
+                        if float(sv) > best_t.get(sid, -1.0):
+                            best_t[sid] = float(sv)
+                ranked_lists["siglip2_text"] = sorted(best_t.items(), key=lambda kv: kv[1], reverse=True)[:60]
 
     # 路 4：演员/搭档共现查库路
     if actor_hints:
-        co_hits = query_cast_cooccurrence(actor_hints, studio_filter=detected_studios, db_path=db_path, limit=40)
+        co_hits = query_cast_cooccurrence(
+            actor_hints, studio_filter=detected_studios, db_path=db_path, conn=conn, limit=40
+        )
         if co_hits:
             ranked_lists["cast_cooccurrence"] = [(h["scene_id"], float(h["cast_score"])) for h in co_hits]
 
@@ -825,20 +938,26 @@ def recall_v14_faiss_candidates(
         return []
 
     # 从 catalog.sqlite 回补标题、厂牌、URL 与预览图
-    db = db_path or CATALOG_DB_PATH
-    if not db.exists():
-        return fused
-    conn = sqlite3.connect(str(db))
-    conn.row_factory = sqlite3.Row
+    owns_conn = conn is None
+    if owns_conn:
+        db = db_path or CATALOG_DB_PATH
+        if not db.exists():
+            return fused
+        active_conn = sqlite3.connect(str(db))
+        prev_row_factory = None
+    else:
+        active_conn = conn
+        prev_row_factory = active_conn.row_factory
+    active_conn.row_factory = sqlite3.Row
     try:
         sids = [r["scene_id"] for r in fused]
         ph = ",".join("?" for _ in sids)
         meta_by_sid = {
             str(r["id"]): dict(r)
-            for r in conn.execute(f"SELECT id, studio_id, title, url, date FROM scenes WHERE id IN ({ph})", sids).fetchall()
+            for r in active_conn.execute(f"SELECT id, studio_id, title, url, date FROM scenes WHERE id IN ({ph})", sids).fetchall()
         }
         prev_by_sid: dict[str, list[str]] = defaultdict(list)
-        for pr in conn.execute(
+        for pr in active_conn.execute(
             f"SELECT scene_id, path FROM previews WHERE scene_id IN ({ph}) AND status='ok' AND path IS NOT NULL", sids
         ).fetchall():
             prev_by_sid[str(pr["scene_id"])].append(str(pr["path"]))
@@ -860,7 +979,10 @@ def recall_v14_faiss_candidates(
             })
         return enriched
     finally:
-        conn.close()
+        if owns_conn:
+            active_conn.close()
+        else:
+            active_conn.row_factory = prev_row_factory
 
 
 def _unload_dino_only() -> None:

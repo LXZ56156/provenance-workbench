@@ -338,6 +338,7 @@ def ensure_local_vlm_server(
         default_max_ram = "9.5"
     max_ram_gb = float(os.environ.get("LOCAL_VLM_MAX_RAM_GB", default_max_ram))
     cache_ram_mib = str(int(os.environ.get("LOCAL_VLM_CACHE_RAM_MIB", "384")))
+    cache_reuse_n = str(max(0, int(os.environ.get("LOCAL_VLM_CACHE_REUSE", "256"))))
     prio = str(max(-1, min(3, int(os.environ.get("LOCAL_VLM_PRIO", "-1")))))
     threads = str(int(os.environ.get("LOCAL_VLM_THREADS", "2")))
     if policy["reasoning_budget"] is not None:
@@ -363,6 +364,7 @@ def ensure_local_vlm_server(
             "--parallel", "1",
             "--load-mode", load_mode,
             "--cache-ram", cache_ram_mib,
+            "--cache-reuse", cache_reuse_n,
             "--no-cache-idle-slots",
             "--flash-attn", "on",
             "--cache-type-k", "q8_0",

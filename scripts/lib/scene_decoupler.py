@@ -69,11 +69,25 @@ def _get_u2net_session():
 
 
 def get_person_masks(img_path: str | Path) -> dict[str, Any] | None:
-    """生成原图尺寸的人物前景掩模、纯服饰掩模与纯背景掩模。"""
+    """生成原图尺寸的人物前景掩模、纯服饰掩模与纯背景掩模（优先命中 SQLite 确定性指纹缓存）。"""
     p = _resolve(img_path)
     key = str(p.resolve())
     if key in _MASK_CACHE:
         return _MASK_CACHE[key]
+
+    try:
+        from .v14_feature_cache import get_cached_masks, put_cached_masks
+    except ImportError:
+        try:
+            from v14_feature_cache import get_cached_masks, put_cached_masks  # type: ignore
+        except Exception:
+            get_cached_masks = None  # type: ignore
+            put_cached_masks = None  # type: ignore
+
+    if get_cached_masks is not None:
+        cached = get_cached_masks(p)
+        if cached is not None:
+            return bounded_dict_put(_MASK_CACHE, key, cached, max_entries=96)
 
     img_bgr = cv2.imread(key)
     if img_bgr is None:
@@ -137,6 +151,8 @@ def get_person_masks(img_path: str | Path) -> dict[str, Any] | None:
         "fg_ratio": round(float(person_dilated.mean()), 4),
         "garment_ratio": round(float(garment_mask.mean()), 4),
     }
+    if put_cached_masks is not None:
+        put_cached_masks(p, res)
     return bounded_dict_put(_MASK_CACHE, key, res, max_entries=96)
 
 
