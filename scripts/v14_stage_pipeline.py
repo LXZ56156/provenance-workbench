@@ -197,13 +197,15 @@ def _worker_stage2b_dino(args: argparse.Namespace) -> int:
         return 0
 
     from lib.v14_feature_cache import get_cached_embedding, put_cached_embedding
-    from lib.v14_retrieval_engine import extract_dino_embeddings_batch, make_decoupled_pil_images
+    from lib.v14_retrieval_engine import _center_crop_pil, _l2_normalize, extract_dino_embeddings_batch, make_decoupled_pil_images
 
     t0 = time.time()
+    tta_on = bool(args.enable_tta) or (os.environ.get("V14_ENABLE_TTA") == "1")
+    ver = "v2_tta" if tta_on else "v1"
     miss_paths: list[str] = []
     cached_hits = 0
     for f in frames:
-        if get_cached_embedding(f, kind="dinov3_bg_emb", version="v1") is not None:
+        if get_cached_embedding(f, kind="dinov3_bg_emb", version=ver) is not None:
             cached_hits += 1
         else:
             miss_paths.append(f)
@@ -221,9 +223,17 @@ def _worker_stage2b_dino(args: argparse.Namespace) -> int:
                 valid_paths.append(p)
         if not imgs:
             continue
-        vecs = extract_dino_embeddings_batch(imgs, batch_size=8)
+        if tta_on:
+            paired = []
+            for im in imgs:
+                paired.append(im)
+                paired.append(_center_crop_pil(im, 0.80))
+            raw_v = extract_dino_embeddings_batch(paired, batch_size=8)
+            vecs = [_l2_normalize(0.5 * (raw_v[2 * k] + raw_v[2 * k + 1])) for k in range(len(imgs))]
+        else:
+            vecs = extract_dino_embeddings_batch(imgs, batch_size=8)
         for p, v in zip(valid_paths, vecs):
-            put_cached_embedding(p, v, kind="dinov3_bg_emb", version="v1")
+            put_cached_embedding(p, v, kind="dinov3_bg_emb", version=ver)
             computed += 1
         if computed % 128 == 0 or (i + batch_sz) >= len(miss_paths):
             print(
@@ -250,13 +260,15 @@ def _worker_stage2c_siglip2(args: argparse.Namespace) -> int:
         return 0
 
     from lib.v14_feature_cache import get_cached_embedding, put_cached_embedding
-    from lib.v14_retrieval_engine import extract_siglip2_image_embeddings, make_decoupled_pil_images
+    from lib.v14_retrieval_engine import _center_crop_pil, _l2_normalize, extract_siglip2_image_embeddings, make_decoupled_pil_images
 
     t0 = time.time()
+    tta_on = bool(args.enable_tta) or (os.environ.get("V14_ENABLE_TTA") == "1")
+    ver = "v2_tta" if tta_on else "v1"
     miss_paths: list[str] = []
     cached_hits = 0
     for f in frames:
-        if get_cached_embedding(f, kind="siglip2_fg_emb", version="v1") is not None:
+        if get_cached_embedding(f, kind="siglip2_fg_emb", version=ver) is not None:
             cached_hits += 1
         else:
             miss_paths.append(f)
@@ -274,9 +286,17 @@ def _worker_stage2c_siglip2(args: argparse.Namespace) -> int:
                 valid_paths.append(p)
         if not imgs:
             continue
-        vecs = extract_siglip2_image_embeddings(imgs, batch_size=8)
+        if tta_on:
+            paired = []
+            for im in imgs:
+                paired.append(im)
+                paired.append(_center_crop_pil(im, 0.80))
+            raw_v = extract_siglip2_image_embeddings(paired, batch_size=8)
+            vecs = [_l2_normalize(0.5 * (raw_v[2 * k] + raw_v[2 * k + 1])) for k in range(len(imgs))]
+        else:
+            vecs = extract_siglip2_image_embeddings(imgs, batch_size=8)
         for p, v in zip(valid_paths, vecs):
-            put_cached_embedding(p, v, kind="siglip2_fg_emb", version="v1")
+            put_cached_embedding(p, v, kind="siglip2_fg_emb", version=ver)
             computed += 1
         if computed % 128 == 0 or (i + batch_sz) >= len(miss_paths):
             print(

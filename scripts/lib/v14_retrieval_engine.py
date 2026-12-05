@@ -608,25 +608,32 @@ def verify_pair_aliked_lightglue(
 
 
 def get_tiny_roma(device: str = "cuda", variant: str | None = None):
-    """加载 RoMa 稠密几何匹配器；支持通过 V14_ROMA_VARIANT=roma_indoor 升级全尺寸室内版 RoMa。"""
+    """加载 RoMa 稠密几何匹配器；支持通过 V14_ROMA_VARIANT=roma_indoor 升级全尺寸室内版 RoMa（560x560 防 8GB 显存冲突）。"""
     global _ROMA_MODEL
-    if _ROMA_MODEL is not None:
-        return _ROMA_MODEL
     import os
     import romatch
     import torch
 
     dev = torch.device("cuda" if (device == "cuda" and torch.cuda.is_available()) else "cpu")
+    if _ROMA_MODEL is not None:
+        try:
+            cur_dev = next(_ROMA_MODEL.parameters()).device
+            if cur_dev.type != dev.type:
+                _ROMA_MODEL = _ROMA_MODEL.to(dev)
+        except Exception:
+            pass
+        return _ROMA_MODEL
+
     want = (variant or os.environ.get("V14_ROMA_VARIANT") or "tiny_roma_v1_outdoor").strip().lower()
     if want == "roma_indoor" and hasattr(romatch, "roma_indoor"):
         try:
-            _ROMA_MODEL = romatch.roma_indoor(device=dev)
+            _ROMA_MODEL = romatch.roma_indoor(device=dev, coarse_res=560, upsample_res=(560, 560))
             return _ROMA_MODEL
         except Exception:
             pass
     elif want == "roma_outdoor" and hasattr(romatch, "roma_outdoor"):
         try:
-            _ROMA_MODEL = romatch.roma_outdoor(device=dev)
+            _ROMA_MODEL = romatch.roma_outdoor(device=dev, coarse_res=560, upsample_res=(560, 560))
             return _ROMA_MODEL
         except Exception:
             pass
@@ -635,17 +642,34 @@ def get_tiny_roma(device: str = "cuda", variant: str | None = None):
 
 
 def verify_pair_roma(img1_path: str | Path, img2_path: str | Path, *, cert_threshold: float = 0.50) -> dict[str, Any]:
-    """TinyRoMa (560x560) 跨大视角稠密流场精验证，返回高置信匹配占比与前景覆盖率。"""
+    """RoMa (560x560) 跨大视角稠密流场精验证，先读掩模再跑模型并在重型模式下归还显存，杜绝与 ONNX CUDA 争抢。"""
+    import os
+    import torch
+
     p1 = _resolve(img1_path)
     p2 = _resolve(img2_path)
     if not p1.exists() or not p2.exists():
         return {"roma_score": 0.0, "roma_high_cert_ratio": 0.0, "roma_fg_cert": 0.0}
 
+    # 先读取/计算前景掩模（优先命中 feature_cache.sqlite），避免与 RoMa 显存叠加
+    m1 = get_person_masks(p1)
     model = get_tiny_roma("cuda")
     im1 = Image.open(p1).convert("RGB")
     im2 = Image.open(p2).convert("RGB")
-    warp, cert = model.match(im1, im2)
-    cert_np = cert.float().cpu().numpy()
+    try:
+        warp, cert = model.match(im1, im2)
+        cert_np = cert.float().cpu().numpy()
+    finally:
+        # 重型 roma_indoor 推理完毕立刻迁回 CPU 腾空 RTX 4060 显存，避免后续 SegFormer ONNX BFCArena OOM
+        want = (os.environ.get("V14_ROMA_VARIANT") or "tiny_roma_v1_outdoor").strip().lower()
+        if want in ("roma_indoor", "roma_outdoor") and _ROMA_MODEL is not None:
+            try:
+                _ROMA_MODEL.to("cpu")
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            except Exception:
+                pass
+
     h, w = cert_np.shape[:2]
     wm = mask_watermark_regions(h, w) > 0
     valid_cert = cert_np[wm]
@@ -654,7 +678,6 @@ def verify_pair_roma(img1_path: str | Path, img2_path: str | Path, *, cert_thres
 
     # 结合人物前景掩模计算前景稠密流场得分
     fg_cert = mean_top
-    m1 = get_person_masks(p1)
     if m1 is not None:
         pm = cv2.resize(m1["person_mask"].astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST) > 0
         fg_valid = cert_np[pm & wm]
