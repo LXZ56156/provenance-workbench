@@ -238,7 +238,7 @@ export function resolveActivePipeline(root = ROOT) {
     ? (readJson(path.join(root, 'runs', `${runId}-segments`, 'segments-progress.json'), null)
       || readJson(path.join(root, 'runs', runId, 'segments-progress.json'), null))
     : null;
-  const pauseFlagExists = Boolean(runId && fs.existsSync(path.join(root, 'runs', runId, 'pause.flag')));
+  const pauseFlagExists = Boolean(lockAlive && runId && fs.existsSync(path.join(root, 'runs', runId, 'pause.flag')));
   return {
     lock_alive: lockAlive,
     lock_pid: lockPid,
