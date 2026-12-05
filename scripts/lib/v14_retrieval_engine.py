@@ -607,14 +607,29 @@ def verify_pair_aliked_lightglue(
     }
 
 
-def get_tiny_roma(device: str = "cuda"):
+def get_tiny_roma(device: str = "cuda", variant: str | None = None):
+    """加载 RoMa 稠密几何匹配器；支持通过 V14_ROMA_VARIANT=roma_indoor 升级全尺寸室内版 RoMa。"""
     global _ROMA_MODEL
     if _ROMA_MODEL is not None:
         return _ROMA_MODEL
+    import os
     import romatch
     import torch
 
     dev = torch.device("cuda" if (device == "cuda" and torch.cuda.is_available()) else "cpu")
+    want = (variant or os.environ.get("V14_ROMA_VARIANT") or "tiny_roma_v1_outdoor").strip().lower()
+    if want == "roma_indoor" and hasattr(romatch, "roma_indoor"):
+        try:
+            _ROMA_MODEL = romatch.roma_indoor(device=dev)
+            return _ROMA_MODEL
+        except Exception:
+            pass
+    elif want == "roma_outdoor" and hasattr(romatch, "roma_outdoor"):
+        try:
+            _ROMA_MODEL = romatch.roma_outdoor(device=dev)
+            return _ROMA_MODEL
+        except Exception:
+            pass
     _ROMA_MODEL = romatch.tiny_roma_v1_outdoor(device=dev)
     return _ROMA_MODEL
 
@@ -751,23 +766,36 @@ def _load_faiss_channel(stem: str, index_dir: Path | None = None) -> tuple[Any, 
         return None
 
 
+def _center_crop_pil(im: Image.Image, ratio: float = 0.80) -> Image.Image:
+    """中心裁剪增强视图（Multi-View TTA，提升遮挡与裁切场景召回率）。"""
+    w, h = im.size
+    nw, nh = max(32, int(round(w * ratio))), max(32, int(round(h * ratio)))
+    left = max(0, (w - nw) // 2)
+    top = max(0, (h - nh) // 2)
+    return im.crop((left, top, left + nw, top + nh))
+
+
 def _get_or_extract_dino_bg_vectors(
     frame_paths: Sequence[str | Path],
     *,
     bg_imgs_cache: list[Image.Image] | None = None,
     batch_size: int = 8,
+    use_tta: bool | None = None,
 ) -> np.ndarray:
-    """优先从 feature_cache.sqlite 读取去人纯背景 DINO 向量，仅对未命中帧调用模型并写回缓存。"""
+    """优先从 feature_cache.sqlite 读取去人纯背景 DINO 向量，支持 Multi-View TTA 双视图平均归一化。"""
+    import os
     try:
         from .v14_feature_cache import get_cached_embedding, put_cached_embedding
     except ImportError:
         from v14_feature_cache import get_cached_embedding, put_cached_embedding  # type: ignore
 
+    tta_on = bool(use_tta) if use_tta is not None else (os.environ.get("V14_ENABLE_TTA", "0") == "1")
+    ver = "v2_tta" if tta_on else "v1"
     vecs: list[np.ndarray | None] = [None] * len(frame_paths)
     miss_indices: list[int] = []
     miss_imgs: list[Image.Image] = []
     for idx_i, fp in enumerate(frame_paths):
-        cached = get_cached_embedding(fp, kind="dinov3_bg_emb", version="v1")
+        cached = get_cached_embedding(fp, kind="dinov3_bg_emb", version=ver)
         if cached is not None:
             vecs[idx_i] = cached
         else:
@@ -776,10 +804,18 @@ def _get_or_extract_dino_bg_vectors(
                 miss_indices.append(idx_i)
                 miss_imgs.append(dec[1])
     if miss_imgs:
-        extracted = extract_dino_embeddings_batch(miss_imgs, batch_size=batch_size)
+        if tta_on:
+            paired = []
+            for im in miss_imgs:
+                paired.append(im)
+                paired.append(_center_crop_pil(im, 0.80))
+            raw_v = extract_dino_embeddings_batch(paired, batch_size=batch_size)
+            extracted = [_l2_normalize(0.5 * (raw_v[2 * k] + raw_v[2 * k + 1])) for k in range(len(miss_imgs))]
+        else:
+            extracted = extract_dino_embeddings_batch(miss_imgs, batch_size=batch_size)
         for idx_i, vec in zip(miss_indices, extracted):
             vecs[idx_i] = vec
-            put_cached_embedding(frame_paths[idx_i], vec, kind="dinov3_bg_emb", version="v1")
+            put_cached_embedding(frame_paths[idx_i], vec, kind="dinov3_bg_emb", version=ver)
         _unload_dino_only()
     valid = [v for v in vecs if v is not None]
     return np.stack(valid, axis=0) if valid else np.zeros((0, 1), dtype=np.float32)
@@ -790,18 +826,22 @@ def _get_or_extract_siglip2_fg_vectors(
     *,
     fg_imgs_cache: list[Image.Image] | None = None,
     batch_size: int = 8,
+    use_tta: bool | None = None,
 ) -> np.ndarray:
-    """优先从 feature_cache.sqlite 读取纯服饰 SigLIP2 向量，仅对未命中帧调用模型并写回缓存。"""
+    """优先从 feature_cache.sqlite 读取纯服饰 SigLIP2 向量，支持 Multi-View TTA 双视图平均归一化。"""
+    import os
     try:
         from .v14_feature_cache import get_cached_embedding, put_cached_embedding
     except ImportError:
         from v14_feature_cache import get_cached_embedding, put_cached_embedding  # type: ignore
 
+    tta_on = bool(use_tta) if use_tta is not None else (os.environ.get("V14_ENABLE_TTA", "0") == "1")
+    ver = "v2_tta" if tta_on else "v1"
     vecs: list[np.ndarray | None] = [None] * len(frame_paths)
     miss_indices: list[int] = []
     miss_imgs: list[Image.Image] = []
     for idx_i, fp in enumerate(frame_paths):
-        cached = get_cached_embedding(fp, kind="siglip2_fg_emb", version="v1")
+        cached = get_cached_embedding(fp, kind="siglip2_fg_emb", version=ver)
         if cached is not None:
             vecs[idx_i] = cached
         else:
@@ -810,10 +850,18 @@ def _get_or_extract_siglip2_fg_vectors(
                 miss_indices.append(idx_i)
                 miss_imgs.append(dec[2])
     if miss_imgs:
-        extracted = extract_siglip2_image_embeddings(miss_imgs, batch_size=batch_size)
+        if tta_on:
+            paired = []
+            for im in miss_imgs:
+                paired.append(im)
+                paired.append(_center_crop_pil(im, 0.80))
+            raw_v = extract_siglip2_image_embeddings(paired, batch_size=batch_size)
+            extracted = [_l2_normalize(0.5 * (raw_v[2 * k] + raw_v[2 * k + 1])) for k in range(len(miss_imgs))]
+        else:
+            extracted = extract_siglip2_image_embeddings(miss_imgs, batch_size=batch_size)
         for idx_i, vec in zip(miss_indices, extracted):
             vecs[idx_i] = vec
-            put_cached_embedding(frame_paths[idx_i], vec, kind="siglip2_fg_emb", version="v1")
+            put_cached_embedding(frame_paths[idx_i], vec, kind="siglip2_fg_emb", version=ver)
         _unload_siglip2_only()
     valid = [v for v in vecs if v is not None]
     return np.stack(valid, axis=0) if valid else np.zeros((0, 1), dtype=np.float32)

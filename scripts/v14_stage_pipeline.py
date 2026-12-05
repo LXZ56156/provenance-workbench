@@ -794,6 +794,8 @@ def main() -> None:
     parser.add_argument("--no-vlm", action="store_true")
     parser.add_argument("--no-rerank", action="store_true")
     parser.add_argument("--precision-max", action="store_true")
+    parser.add_argument("--enable-tta", action="store_true", help="开启 P2 Multi-View TTA 双视图特征提取")
+    parser.add_argument("--roma-variant", default="tiny_roma_v1_outdoor", choices=["tiny_roma_v1_outdoor", "roma_indoor", "roma_outdoor"])
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--chunk-size", type=int, default=25, help="Stage 3 每个独立子进程处理的任务数")
     parser.add_argument("--rerank-chunk-size", type=int, default=40, help="Stage 4 每个独立子进程处理的任务数")
@@ -810,6 +812,10 @@ def main() -> None:
     args = parser.parse_args()
     if args.precision_max and args.max_frames <= 6:
         args.max_frames = 14
+    if args.enable_tta:
+        os.environ["V14_ENABLE_TTA"] = "1"
+    if args.roma_variant:
+        os.environ["V14_ROMA_VARIANT"] = str(args.roma_variant)
 
     if args.worker_stage == "stage1_seg":
         sys.exit(_worker_stage1_seg(args))
