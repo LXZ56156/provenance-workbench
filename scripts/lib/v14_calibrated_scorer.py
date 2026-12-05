@@ -181,13 +181,17 @@ def load_calibrated_model(model_path: Path | None = None) -> dict[str, Any]:
     return _default_fallback_model()
 
 
-def _fit_logreg_dict(X: np.ndarray, y: np.ndarray, *, c_reg: float = 0.6) -> dict[str, Any]:
+def _fit_logreg_dict(X: np.ndarray, y: np.ndarray, *, c_reg: float = 0.5) -> dict[str, Any]:
     from sklearn.linear_model import LogisticRegression
     from sklearn.preprocessing import StandardScaler
 
     scaler = StandardScaler()
     Xs = scaler.fit_transform(X)
-    clf = LogisticRegression(C=c_reg, max_iter=1000, solver="lbfgs", class_weight="balanced")
+    # 保持真实后验概率标定（仅轻度平衡 <= 2.0，确保 sigmoid 不饱和、Top-1/Top-2 margin 清晰且 Conformal 有效）
+    n_pos = max(1, int(np.sum(y == 1)))
+    n_neg = max(1, int(np.sum(y == 0)))
+    pos_w = min(2.0, max(1.0, (float(n_neg) / float(n_pos)) ** 0.25))
+    clf = LogisticRegression(C=c_reg, max_iter=1000, solver="lbfgs", class_weight={0: 1.0, 1: pos_w})
     clf.fit(Xs, y)
     return {
         "schema_version": 1,

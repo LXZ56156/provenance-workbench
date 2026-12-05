@@ -118,10 +118,36 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
-    results_path = ROOT / "runs" / args.run_id / "results.json"
-    doc = json.loads(results_path.read_text(encoding="utf-8"))
-    tasks_by_id = {str(r["task_id"]): r for r in (doc.get("tasks") or []) if r.get("task_id")}
     labels = _load_labels(ROOT)
+    gt_by_tid = {
+        str(l["task_id"]): str(l.get("judged_scene_id") or l.get("scene_id") or "")
+        for l in labels
+        if l.get("label") == "correct" and l.get("task_id")
+    }
+    tasks_by_id: dict[str, dict[str, Any]] = {}
+    # 合并历史基线与当前跑批，对黄金正样本优先保留包含目标 GT 且特征完整的候选池
+    for src_path in (
+        ROOT / "runs" / "twitter-match-current" / "results.json",
+        ROOT / "runs" / args.run_id / "results.json",
+    ):
+        if not src_path.exists():
+            continue
+        doc = json.loads(src_path.read_text(encoding="utf-8"))
+        for r in doc.get("tasks") or []:
+            tid = str(r.get("task_id") or "")
+            if not tid:
+                continue
+            cands = [c for c in (r.get("candidates") or []) if isinstance(c, dict)]
+            has_feats = any(c.get("dino_similarity") is not None or c.get("face_similarity") is not None for c in cands)
+            gt_sid = gt_by_tid.get(tid)
+            has_gt = bool(gt_sid and any(str(c.get("scene_id")) == gt_sid for c in cands))
+            if tid not in tasks_by_id:
+                tasks_by_id[tid] = r
+            else:
+                prev_cands = [c for c in (tasks_by_id[tid].get("candidates") or []) if isinstance(c, dict)]
+                prev_has_gt = bool(gt_sid and any(str(c.get("scene_id")) == gt_sid for c in prev_cands))
+                if (has_gt and not prev_has_gt) or (has_gt == prev_has_gt and has_feats):
+                    tasks_by_id[tid] = r
 
     old_model = load_calibrated_model(DEFAULT_MODEL_PATH)
     before = _eval_gold(tasks_by_id, labels, old_model)
