@@ -968,16 +968,38 @@ def recall_v14_faiss_candidates(
         if len(q_svecs) > 0:
             q_s32 = np.ascontiguousarray(q_svecs, dtype=np.float32)
             if outfit_ch is not None:
+                try:
+                    from .v14_precision_rerank import symmetric_chamfer_maxsim, vsc22_score_normalize
+                except ImportError:
+                    from v14_precision_rerank import symmetric_chamfer_maxsim, vsc22_score_normalize  # type: ignore
                 idx, rows = outfit_ch
-                sims, nbrs = idx.search(q_s32, min(80, len(rows)))
+                k_o = min(80, len(rows))
+                sims, nbrs = idx.search(q_s32, k_o)
+                bg_tail_o = sims[:, max(1, k_o // 2) :] if k_o >= 10 else sims
+                norm_sims_o = vsc22_score_normalize(sims, bg_tail_o, beta=0.25)
+                outfit_vec_idxs: dict[str, list[int]] = defaultdict(list)
                 best_o: dict[str, float] = {}
                 for q_i in range(len(q_s32)):
-                    for sv, ni in zip(sims[q_i], nbrs[q_i]):
+                    for sv, nsv, ni in zip(sims[q_i], norm_sims_o[q_i], nbrs[q_i]):
                         if ni < 0 or ni >= len(rows):
                             continue
                         sid = str(rows[int(ni)]["scene_id"])
-                        if float(sv) > best_o.get(sid, -1.0):
-                            best_o[sid] = float(sv)
+                        if len(outfit_vec_idxs[sid]) < 6 and int(ni) not in outfit_vec_idxs[sid]:
+                            outfit_vec_idxs[sid].append(int(ni))
+                        eff_o = 0.65 * float(sv) + 0.35 * max(0.0, float(nsv) + 0.25)
+                        if eff_o > best_o.get(sid, -1.0):
+                            best_o[sid] = eff_o
+                top_o_sids = [sid for sid, _ in sorted(best_o.items(), key=lambda kv: kv[1], reverse=True)[:60]]
+                try:
+                    for sid in top_o_sids:
+                        nidxs = outfit_vec_idxs.get(sid) or []
+                        if not nidxs:
+                            continue
+                        c_mat = np.stack([idx.reconstruct(i) for i in nidxs], axis=0)
+                        ch_o = symmetric_chamfer_maxsim(q_s32, c_mat)
+                        best_o[sid] = 0.65 * best_o[sid] + 0.35 * ch_o
+                except Exception:
+                    pass
                 ranked_lists["siglip2_outfit"] = sorted(best_o.items(), key=lambda kv: kv[1], reverse=True)[:80]
             if text_ch is not None:
                 idx, rows = text_ch

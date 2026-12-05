@@ -1218,13 +1218,15 @@ def rows_from_visual_index(frames: list[str], conn: sqlite3.Connection,
                 get_cached_embedding = None  # type: ignore
                 put_cached_embedding = None  # type: ignore
             valid_keys: list[str] = []
+            from lib.qwen_vl_retrieval import get_qwen_embed_cache_version
+            qwen_ver = get_qwen_embed_cache_version()
             for f in frames:
                 fp = ROOT / f if not Path(f).is_absolute() else Path(f)
                 if fp.exists():
                     ap = _v4_cache_key(fp)
                     valid_keys.append(ap)
                     if ap not in _V4_EMB_CACHE and get_cached_embedding is not None:
-                        cv = get_cached_embedding(fp, kind="qwen3_vl_emb", version="2b_bf16_v1")
+                        cv = get_cached_embedding(fp, kind="qwen3_vl_emb", version=qwen_ver)
                         if cv is not None:
                             bounded_dict_put(_V4_EMB_CACHE, ap, cv, max_entries=_V4_EMB_CACHE_MAX)
             missing_abs = [ap for ap in valid_keys if ap not in _V4_EMB_CACHE]
@@ -1237,7 +1239,7 @@ def rows_from_visual_index(frames: list[str], conn: sqlite3.Connection,
                 for ap, v in zip(missing_abs, vecs):
                     bounded_dict_put(_V4_EMB_CACHE, ap, v, max_entries=_V4_EMB_CACHE_MAX)
                     if v is not None and put_cached_embedding is not None:
-                        put_cached_embedding(ap, v, kind="qwen3_vl_emb", version="2b_bf16_v1")
+                        put_cached_embedding(ap, v, kind="qwen3_vl_emb", version=qwen_ver)
                 unload_embedder()
             for ap in valid_keys:
                 vec = _V4_EMB_CACHE.get(ap)
@@ -1265,41 +1267,54 @@ def rows_from_visual_index(frames: list[str], conn: sqlite3.Connection,
             if (ROOT / f if not Path(f).is_absolute() else Path(f)).exists()
         ]
     )
-    recalled_scenes = {}
+    recalled_scenes: dict[str, dict[str, Any]] = {}
+    scene_frame_scores: dict[str, list[float]] = {}
     detected_set = {s.lower() for s in (detected_studios or [])}
 
-    # 每帧独立分配 Top 12 保底配额，彻底杜绝单帧局部高分对候选池的恶性垄断
+    # 每帧独立分配 Top 12 保底配额 + VSC22 Score Normalization 去偏 + 多帧集合聚合，杜绝单帧偶发撞景垄断
     for probe in probe_items:
         try:
             hits = search_fn(probe, top_k=30)
-            # 1. 优先捕获与检测水印厂牌一致的候选
-            if detected_set:
-                for h in hits:
-                    st = (h.get("studio_id") or "").lower()
-                    if st in detected_set:
-                        sid = h["scene_id"]
-                        if sid not in recalled_scenes or h["score"] > recalled_scenes[sid]["score"]:
-                            recalled_scenes[sid] = h
-            # 2. 该帧前 12 个强命中入池保底
-            for h in hits[:12]:
+            if not hits:
+                continue
+            tail_scores = [float(h.get("score") or 0.0) for h in hits[max(1, len(hits) // 2) :]]
+            bg_bias = (sum(tail_scores) / len(tail_scores)) if tail_scores else 0.0
+            for rank_i, h in enumerate(hits):
+                st = (h.get("studio_id") or "").lower()
+                in_studio = bool(detected_set and st in detected_set)
+                if not in_studio and rank_i >= 12:
+                    continue
                 sid = h["scene_id"]
-                score = h["score"]
-                if sid not in recalled_scenes or score > recalled_scenes[sid]["score"]:
-                    recalled_scenes[sid] = h
+                raw_s = float(h.get("score") or 0.0)
+                # VSC22 中心性去偏融合分
+                eff_s = 0.65 * raw_s + 0.35 * max(0.0, raw_s - 0.30 * bg_bias + 0.30)
+                scene_frame_scores.setdefault(sid, []).append(eff_s)
+                if sid not in recalled_scenes or eff_s > float(recalled_scenes[sid].get("_eff_score", -1.0)):
+                    h_copy = dict(h)
+                    h_copy["_eff_score"] = eff_s
+                    recalled_scenes[sid] = h_copy
         except Exception:
             continue
 
     if not recalled_scenes:
         return []
 
-    # 优先将属于目标厂牌的候选排在前面，其余按余弦得分排序
+    # 结合单帧峰值与多帧一致支撑（近似对称 Chamfer/MaxSim 集合评分），抑制单帧偶发撞影棚
+    for sid, h_obj in recalled_scenes.items():
+        s_list = scene_frame_scores.get(sid) or [float(h_obj.get("_eff_score") or 0.0)]
+        max_s = max(s_list)
+        mean_s = sum(s_list) / len(s_list)
+        coverage_bonus = min(0.04, 0.01 * max(0, len(s_list) - 1))
+        h_obj["_agg_score"] = 0.72 * max_s + 0.28 * mean_s + coverage_bonus
+
+    # 优先将属于目标厂牌的候选排在前面，其余按去偏聚合得分排序
     sorted_hits = sorted(
         recalled_scenes.values(),
         key=lambda x: (
             1 if detected_set and (x.get("studio_id") or "").lower() in detected_set else 0,
-            x["score"]
+            float(x.get("_agg_score") or x.get("score") or 0.0),
         ),
-        reverse=True
+        reverse=True,
     )[:max_candidates]
 
     rows = []
@@ -1661,7 +1676,8 @@ def precompute_v4_frame_embeddings(frame_paths: list[str], batch_size: int = 8) 
         if abs_norm in _V4_EMB_CACHE or abs_norm in seen_abs:
             continue
         if get_cached_embedding is not None:
-            cached_v = get_cached_embedding(fp, kind="qwen3_vl_emb", version="2b_bf16_v1")
+            from lib.qwen_vl_retrieval import get_qwen_embed_cache_version
+            cached_v = get_cached_embedding(fp, kind="qwen3_vl_emb", version=get_qwen_embed_cache_version())
             if cached_v is not None:
                 bounded_dict_put(_V4_EMB_CACHE, abs_norm, cached_v, max_entries=_V4_EMB_CACHE_MAX)
                 seen_abs.add(abs_norm)
@@ -1674,6 +1690,8 @@ def precompute_v4_frame_embeddings(frame_paths: list[str], batch_size: int = 8) 
 
     # 动态扩容上限，确保全量预提取帧 100% 留存不淘汰，彻底杜绝逐任务重载 4GB 模型
     _V4_EMB_CACHE_MAX = max(_V4_EMB_CACHE_MAX, 5000, len(_V4_EMB_CACHE) + len(to_extract) + 500)
+    from lib.qwen_vl_retrieval import get_qwen_embed_cache_version
+    qwen_ver = get_qwen_embed_cache_version()
     extracted = 0
     for i in range(0, len(to_extract), batch_size):
         chunk = to_extract[i : i + batch_size]
@@ -1682,7 +1700,7 @@ def precompute_v4_frame_embeddings(frame_paths: list[str], batch_size: int = 8) 
             bounded_dict_put(_V4_EMB_CACHE, ap, v, max_entries=_V4_EMB_CACHE_MAX)
             if v is not None:
                 if put_cached_embedding is not None:
-                    put_cached_embedding(ap, v, kind="qwen3_vl_emb", version="2b_bf16_v1")
+                    put_cached_embedding(ap, v, kind="qwen3_vl_emb", version=qwen_ver)
                 extracted += 1
     unload_embedder()
     return extracted

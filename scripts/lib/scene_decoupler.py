@@ -41,8 +41,35 @@ GARMENT_LABELS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 16, 17)
 _SESSION_LOCK = threading.Lock()
 _SEG_SESSION = None
 _U2_SESSION = None
+_BIREFNET_MODEL = None
 _MASK_CACHE: dict[str, dict[str, Any]] = {}
 _LOFTR_PAIR_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
+BIREFNET_DIR = ROOT / "models/birefnet"
+
+
+def _get_birefnet_model():
+    """可选 BiRefNet-V2 高精度发丝/光影前景抠图器（通过 V14_SEGMENTER_BACKEND=birefnet 启用，缺失时自动回退 U2Net）。"""
+    global _BIREFNET_MODEL
+    import os
+    if os.environ.get("V14_SEGMENTER_BACKEND", "u2net").strip().lower() != "birefnet":
+        return None
+    if _BIREFNET_MODEL is not None:
+        return _BIREFNET_MODEL if _BIREFNET_MODEL is not False else None
+    with _SESSION_LOCK:
+        if _BIREFNET_MODEL is not None:
+            return _BIREFNET_MODEL if _BIREFNET_MODEL is not False else None
+        try:
+            import torch
+            from transformers import AutoModelForImageSegmentation
+            src = str(BIREFNET_DIR) if BIREFNET_DIR.exists() else "ZhengPeng7/BiRefNet"
+            dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            dtype = torch.float16 if dev.type == "cuda" else torch.float32
+            mdl = AutoModelForImageSegmentation.from_pretrained(src, trust_remote_code=True, torch_dtype=dtype).eval().to(dev)
+            _BIREFNET_MODEL = mdl
+            return mdl
+        except Exception:
+            _BIREFNET_MODEL = False
+            return None
 
 
 def _resolve(path: str | Path) -> Path:
@@ -70,8 +97,12 @@ def _get_u2net_session():
 
 def get_person_masks(img_path: str | Path) -> dict[str, Any] | None:
     """生成原图尺寸的人物前景掩模、纯服饰掩模与纯背景掩模（优先命中 SQLite 确定性指纹缓存）。"""
+    import os
+
     p = _resolve(img_path)
-    key = str(p.resolve())
+    want_biref = os.environ.get("V14_SEGMENTER_BACKEND", "u2net").strip().lower() == "birefnet"
+    cache_ver = "birefnet_segformer_v2" if want_biref else "segformer_u2net_v1"
+    key = f"{cache_ver}:{p.resolve()}"
     if key in _MASK_CACHE:
         return _MASK_CACHE[key]
 
@@ -85,11 +116,11 @@ def get_person_masks(img_path: str | Path) -> dict[str, Any] | None:
             put_cached_masks = None  # type: ignore
 
     if get_cached_masks is not None:
-        cached = get_cached_masks(p)
+        cached = get_cached_masks(p, version=cache_ver)
         if cached is not None:
             return bounded_dict_put(_MASK_CACHE, key, cached, max_entries=96)
 
-    img_bgr = cv2.imread(key)
+    img_bgr = cv2.imread(str(p.resolve()))
     if img_bgr is None:
         return None
     h, w = img_bgr.shape[:2]
@@ -114,27 +145,51 @@ def get_person_masks(img_path: str | Path) -> dict[str, Any] | None:
         except Exception:
             pass
 
-    u2_mask = np.zeros((h, w), dtype=bool)
-    u2_sess = _get_u2net_session()
-    if u2_sess is not None:
-        try:
-            resized = cv2.resize(img_rgb, (320, 320), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
-            normed = ((resized - mean) / std).transpose(2, 0, 1)[None, ...]
-            inp_name = u2_sess.get_inputs()[0].name
-            out = u2_sess.run(None, {inp_name: normed})[0][0, 0]
-            out_min, out_max = float(out.min()), float(out.max())
-            if out_max > out_min:
-                sal = (out - out_min) / (out_max - out_min)
-            else:
-                sal = np.zeros_like(out)
-            sal_full = cv2.resize(sal.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR)
-            u2_mask = sal_full >= 0.45
-        except Exception:
-            pass
+    fg_sal_mask = np.zeros((h, w), dtype=bool)
+    used_biref = False
+    if want_biref:
+        biref_mdl = _get_birefnet_model()
+        if biref_mdl is not None:
+            try:
+                import torch
+                dev = next(biref_mdl.parameters()).device
+                dtype = next(biref_mdl.parameters()).dtype
+                # 512x512 平衡 RTX 4060 显存与发丝/光影边缘精度
+                resized = cv2.resize(img_rgb, (512, 512), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
+                normed = ((resized - mean) / std).transpose(2, 0, 1)[None, ...]
+                inp = torch.from_numpy(normed).to(device=dev, dtype=dtype)
+                with torch.inference_mode():
+                    preds = biref_mdl(inp)
+                    pred = preds[-1] if isinstance(preds, (list, tuple)) else preds
+                    prob = torch.sigmoid(pred)[0, 0].float().cpu().numpy()
+                prob_full = cv2.resize(prob.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR)
+                fg_sal_mask = prob_full >= 0.50
+                used_biref = True
+            except Exception:
+                used_biref = False
 
-    person_mask = person_seg | u2_mask
+    u2_sess = None
+    if not used_biref:
+        u2_sess = _get_u2net_session()
+        if u2_sess is not None:
+            try:
+                resized = cv2.resize(img_rgb, (320, 320), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
+                normed = ((resized - mean) / std).transpose(2, 0, 1)[None, ...]
+                inp_name = u2_sess.get_inputs()[0].name
+                out = u2_sess.run(None, {inp_name: normed})[0][0, 0]
+                out_min, out_max = float(out.min()), float(out.max())
+                if out_max > out_min:
+                    sal = (out - out_min) / (out_max - out_min)
+                else:
+                    sal = np.zeros_like(out)
+                sal_full = cv2.resize(sal.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR)
+                fg_sal_mask = sal_full >= 0.45
+            except Exception:
+                pass
+
+    person_mask = person_seg | fg_sal_mask
     # 若两者都失败，返回 None
-    if seg_sess is None and u2_sess is None:
+    if seg_sess is None and (not used_biref) and u2_sess is None:
         return None
 
     # 人物区域略微外扩 2% 以覆盖肢体边缘与纹身轮廓；背景掩模剥离人物安全边带
@@ -150,9 +205,10 @@ def get_person_masks(img_path: str | Path) -> dict[str, Any] | None:
         "bg_mask": bg_mask,
         "fg_ratio": round(float(person_dilated.mean()), 4),
         "garment_ratio": round(float(garment_mask.mean()), 4),
+        "segmenter_backend": "birefnet" if used_biref else "u2net",
     }
     if put_cached_masks is not None:
-        put_cached_masks(p, res)
+        put_cached_masks(p, res, version=cache_ver)
     return bounded_dict_put(_MASK_CACHE, key, res, max_entries=96)
 
 
@@ -433,12 +489,19 @@ def build_aligned_face_pair_image(
 
 
 def unload_segmenters() -> None:
-    """释放 SegFormer 与 U2Net ONNX CUDA 会话显存及掩模缓存。"""
-    global _SEG_SESSION, _U2_SESSION
+    """释放 SegFormer、U2Net ONNX 与可选 BiRefNet CUDA 会话显存及掩模缓存。"""
+    global _SEG_SESSION, _U2_SESSION, _BIREFNET_MODEL
     import gc
     with _SESSION_LOCK:
         _SEG_SESSION = None
         _U2_SESSION = None
+        _BIREFNET_MODEL = None
     _MASK_CACHE.clear()
     _LOFTR_PAIR_CACHE.clear()
     gc.collect()
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass

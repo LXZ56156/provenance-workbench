@@ -134,8 +134,13 @@ def _worker_stage1_seg(args: argparse.Namespace) -> int:
     t0 = time.time()
     cached_hits = 0
     computed = 0
+    mask_ver = (
+        "birefnet_segformer_v2"
+        if os.environ.get("V14_SEGMENTER_BACKEND", "u2net").strip().lower() == "birefnet"
+        else "segformer_u2net_v1"
+    )
     for idx, f in enumerate(frames, 1):
-        if get_cached_masks(f) is not None:
+        if get_cached_masks(f, version=mask_ver) is not None:
             cached_hits += 1
             continue
         res = get_person_masks(f)
@@ -649,9 +654,13 @@ def _run_orchestrator(args: argparse.Namespace) -> int:
         "--max-previews", str(args.max_previews),
         "--vlm-top-k", str(args.vlm_top_k),
         "--vlm-backend", args.vlm_backend,
+        "--roma-variant", str(args.roma_variant),
+        "--segmenter-backend", str(args.segmenter_backend),
     ]
     if args.precision_max:
         common_flags.append("--precision-max")
+    if args.enable_tta:
+        common_flags.append("--enable-tta")
 
     # ---- Stage 1 / 2a / 2b / 2c：特征预提取（各阶段独立子进程，Commit 严格归零） ----
     if pending_ids and not args.skip_precompute:
@@ -817,7 +826,8 @@ def main() -> None:
     parser.add_argument("--no-rerank", action="store_true")
     parser.add_argument("--precision-max", action="store_true")
     parser.add_argument("--enable-tta", action="store_true", help="开启 P2 Multi-View TTA 双视图特征提取")
-    parser.add_argument("--roma-variant", default="tiny_roma_v1_outdoor", choices=["tiny_roma_v1_outdoor", "roma_indoor", "roma_outdoor"])
+    parser.add_argument("--roma-variant", default="tiny_roma_v1_outdoor", choices=["tiny_roma_v1_outdoor", "roma_indoor", "roma_outdoor", "romav2"])
+    parser.add_argument("--segmenter-backend", default="u2net", choices=["u2net", "birefnet"], help="前景抠图后端（u2net 或可选 birefnet）")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--chunk-size", type=int, default=25, help="Stage 3 每个独立子进程处理的任务数")
     parser.add_argument("--rerank-chunk-size", type=int, default=40, help="Stage 4 每个独立子进程处理的任务数")
@@ -832,12 +842,19 @@ def main() -> None:
         choices=["", "stage1_seg", "stage2a_qwen", "stage2b_dino", "stage2c_siglip2", "stage4_rerank", "stage5_vlm", "stage5_harvest_35b"],
     )
     args = parser.parse_args()
-    if args.precision_max and args.max_frames <= 6:
-        args.max_frames = 14
+    if args.precision_max:
+        if args.max_frames <= 6:
+            args.max_frames = 14
+        if not args.enable_tta:
+            args.enable_tta = True
+        if args.roma_variant == "tiny_roma_v1_outdoor":
+            args.roma_variant = "roma_indoor"
     if args.enable_tta:
         os.environ["V14_ENABLE_TTA"] = "1"
     if args.roma_variant:
         os.environ["V14_ROMA_VARIANT"] = str(args.roma_variant)
+    if args.segmenter_backend:
+        os.environ["V14_SEGMENTER_BACKEND"] = str(args.segmenter_backend)
 
     if args.worker_stage == "stage1_seg":
         sys.exit(_worker_stage1_seg(args))

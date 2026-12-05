@@ -175,18 +175,28 @@ def unload_qwen_vl_models(*, also_unload_loftr: bool = True) -> None:
                 pass
 
 
+def get_qwen_embed_cache_version(model_dir: str | Path | None = None) -> str:
+    """按当前 Qwen3-VL-Embedding 模型尺寸返回独立缓存版本，避免 2B 与 8B 向量混用。"""
+    d = Path(model_dir or DEFAULT_EMBED_DIR)
+    return "8b_bf16_v1" if "8b" in d.name.lower() else "2b_bf16_v1"
+
+
 def is_qwen_embed_available(model_dir: str | Path | None = None) -> bool:
     d = Path(model_dir or DEFAULT_EMBED_DIR)
-    return (d / "config.json").exists() and (d / "model.safetensors").exists()
+    return (d / "config.json").exists() and (
+        (d / "model.safetensors").exists() or (d / "model.safetensors.index.json").exists()
+    )
 
 
 def is_qwen_rerank_available(model_dir: str | Path | None = None) -> bool:
     d = Path(model_dir or DEFAULT_RERANK_DIR)
-    return (d / "config.json").exists() and (d / "model.safetensors").exists()
+    return (d / "config.json").exists() and (
+        (d / "model.safetensors").exists() or (d / "model.safetensors.index.json").exists()
+    )
 
 
 def _get_embedder(model_dir: str | Path | None = None):
-    """懒加载 Qwen3-VL-Embedding-2B（加载前先卸载 Reranker 避免 8GB 显存溢出）。"""
+    """懒加载 Qwen3-VL-Embedding（2B 全显存 / 8B 自动 6GiB VRAM + 18GiB CPU 分层加载，避免 8GB 显存溢出）。"""
     global _EMBED_MODEL, _EMBED_PROCESSOR
     with _MODEL_LOCK:
         if _EMBED_MODEL is not None and _EMBED_PROCESSOR is not None:
@@ -209,12 +219,23 @@ def _get_embedder(model_dir: str | Path | None = None):
 
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
-        lm = Qwen3VLForConditionalGeneration.from_pretrained(
-            str(target_dir),
-            dtype=dtype,
-            local_files_only=True,
-        )
-        backbone = lm.model.to(device).eval()
+        is_8b = "8b" in target_dir.name.lower()
+        if is_8b and device.type == "cuda":
+            lm = Qwen3VLForConditionalGeneration.from_pretrained(
+                str(target_dir),
+                dtype=dtype,
+                device_map="auto",
+                max_memory={0: "6GiB", "cpu": "18GiB"},
+                local_files_only=True,
+            )
+            backbone = lm.model.eval()
+        else:
+            lm = Qwen3VLForConditionalGeneration.from_pretrained(
+                str(target_dir),
+                dtype=dtype,
+                local_files_only=True,
+            )
+            backbone = lm.model.to(device).eval()
         del lm
         processor = AutoProcessor.from_pretrained(
             str(target_dir),
@@ -251,11 +272,21 @@ def _get_reranker(model_dir: str | Path | None = None):
 
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
-        lm = Qwen3VLForConditionalGeneration.from_pretrained(
-            str(target_dir),
-            dtype=dtype,
-            local_files_only=True,
-        )
+        is_8b = "8b" in target_dir.name.lower()
+        if is_8b and device.type == "cuda":
+            lm = Qwen3VLForConditionalGeneration.from_pretrained(
+                str(target_dir),
+                dtype=dtype,
+                device_map="auto",
+                max_memory={0: "6GiB", "cpu": "18GiB"},
+                local_files_only=True,
+            )
+        else:
+            lm = Qwen3VLForConditionalGeneration.from_pretrained(
+                str(target_dir),
+                dtype=dtype,
+                local_files_only=True,
+            )
         processor = AutoProcessor.from_pretrained(
             str(target_dir),
             padding_side="left",
@@ -271,10 +302,11 @@ def _get_reranker(model_dir: str | Path | None = None):
             true_id = int(vocab["yes"])
             false_id = int(vocab["no"])
 
+        head_dev = lm.lm_head.weight.device if is_8b else device
         weight_diff = (lm.lm_head.weight.data[true_id] - lm.lm_head.weight.data[false_id]).detach().to(
-            device=device, dtype=dtype
+            device=head_dev, dtype=dtype
         )
-        backbone = lm.model.to(device).eval()
+        backbone = lm.model.eval() if (is_8b and device.type == "cuda") else lm.model.to(device).eval()
         del lm
         if device.type == "cuda":
             torch.cuda.empty_cache()

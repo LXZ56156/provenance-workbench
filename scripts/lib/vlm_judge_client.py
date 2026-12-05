@@ -766,6 +766,7 @@ class VLMJudgeClient:
         system_prompt: str,
         user_content: list[dict[str, Any]],
         max_retries: int = 3,
+        temperature: float = 0.1,
     ) -> tuple[dict[str, Any], dict[str, Any], float]:
         if self.config is None:
             raise RuntimeError("VLM API is not configured (missing API key)")
@@ -778,7 +779,7 @@ class VLMJudgeClient:
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_content},
             ],
-            "temperature": 0.1,
+            "temperature": float(temperature),
             "max_tokens": self.config.max_tokens,
             "response_format": {"type": "json_object"},
         }
@@ -1292,42 +1293,62 @@ class VLMJudgeClient:
         watermarks: list[str] | None = None,
         use_cache: bool = True,
         force_refresh: bool = False,
+        consistency_check: bool = False,
         user_notes: str | None = None,
     ) -> dict[str, Any]:
-        """V14 桌面友好型深度 VLM 证据法庭（4x2 高清拼图 + 5 维法医核查 + Pairwise 淘汰 + 反事实审讯）。"""
+        """V14 深度 VLM 证据法庭（高清 2x2 双图 / 4x2 拼图 + 5 维法医核查 + 3 轮 Self-Consistency 共识 + Pairwise 对决）。"""
         import base64
         try:
             from .v14_vlm_court import (
+                aggregate_self_consistency_votes,
                 build_4x2_evidence_collage,
+                build_hd_2x2_panel,
                 build_pairwise_duel_prompt,
                 build_v14_forensic_prompt,
+                parse_pairwise_duel_verdict,
                 parse_v14_forensic_verdict,
             )
         except ImportError:
             from v14_vlm_court import (  # type: ignore
+                aggregate_self_consistency_votes,
                 build_4x2_evidence_collage,
+                build_hd_2x2_panel,
                 build_pairwise_duel_prompt,
                 build_v14_forensic_prompt,
+                parse_pairwise_duel_verdict,
                 parse_v14_forensic_verdict,
             )
 
         assert self.config is not None
+        hd_multiview = bool(consistency_check or os.environ.get("V14_HD_MULTIVIEW", "0") == "1")
+        cache_ver = "v14_court_v2_hd_sc" if hd_multiview else "v14_court_v1"
         q_frames = [str(resolve_path(p)) for p in frame_paths[:4]]
         cand_digests: list[str] = []
         for c in usable:
             previews = [str(resolve_path(p)) for p in (c.get("previews") or [])[:4]]
             cand_digests.append(f"{c.get('scene_id')}:{compute_files_digest(previews)}")
         digest_raw = "|".join([
-            "v14_court",
+            cache_ver,
             compute_files_digest(q_frames),
             "|".join(cand_digests),
             str(user_notes or "").strip(),
         ])
         digest_key = hashlib.sha256(digest_raw.encode("utf-8")).hexdigest()[:32]
         if use_cache and not force_refresh and self.cache is not None:
-            cached = self.cache.get("candidate_judge_v14", self.config.model, "v14_court_v1", digest_key)
+            cached = self.cache.get("candidate_judge_v14", self.config.model, cache_ver, digest_key)
             if cached is not None:
                 return cached
+
+        def _make_evidence_images(q_list: list[str], c_list: list[str], header_txt: str) -> list[dict[str, Any]]:
+            if hd_multiview:
+                q_jpg = build_hd_2x2_panel(q_list, header=f"QUERY TARGET ({task_id})")
+                c_jpg = build_hd_2x2_panel(c_list, header=f"CANDIDATE: {header_txt}")
+                return [
+                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(q_jpg).decode("ascii")}},
+                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(c_jpg).decode("ascii")}},
+                ]
+            jpg_bytes = build_4x2_evidence_collage(q_list, c_list, metadata_header=header_txt)
+            return [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg_bytes).decode("ascii")}}]
 
         assessments: list[dict[str, Any]] = []
         evaluated: list[tuple[dict[str, Any], dict[str, Any], str]] = []
@@ -1342,8 +1363,7 @@ class VLMJudgeClient:
             if not previews:
                 continue
             header = f"{cand.get('studio') or 'studio'} | {cand.get('title') or cand.get('scene_id') or ''} | wm={wm_txt}"
-            jpg_bytes = build_4x2_evidence_collage(q_frames, previews, metadata_header=header)
-            b64_url = "data:image/jpeg;base64," + base64.b64encode(jpg_bytes).decode("ascii")
+            img_blocks = _make_evidence_images(q_frames, previews, header)
             prompt = build_v14_forensic_prompt(
                 {
                     "studio": cand.get("studio"),
@@ -1353,16 +1373,16 @@ class VLMJudgeClient:
                 },
                 open_set_prior_pct=30,
             )
+            if hd_multiview:
+                prompt += "\n[Visual Layout] Image 1 = High-Res 2x2 Query Video Frames; Image 2 = High-Res 2x2 Candidate Scene Stills."
             if user_notes and user_notes.strip():
                 prompt += f"\nInspector Notes (must respect): {user_notes.strip()[:400]}"
             prompt += f"\nTask={task_id} | ActorHints={hints_txt} | WatermarkOCR={wm_txt}"
             try:
                 raw_json, usage, dt = self._chat_completion_json(
                     system_prompt="You are a forensic video-scene verification judge. Output STRICT JSON ONLY.",
-                    user_content=[
-                        {"type": "text", "text": prompt},
-                        {"type": "image_url", "image_url": {"url": b64_url}},
-                    ],
+                    user_content=[{"type": "text", "text": prompt}, *img_blocks],
+                    temperature=0.1,
                 )
                 parsed = parse_v14_forensic_verdict(json.dumps(raw_json, ensure_ascii=False))
                 total_prompt_tok += int((usage or {}).get("prompt_tokens") or 0)
@@ -1378,11 +1398,48 @@ class VLMJudgeClient:
                     "dimensions": {},
                     "counterfactual_contradictions": [],
                 }
+
+            # Self-Consistency 3 轮共识校验（35B 重判模式下对 EXACT_MATCH 或高置信候选做视角打乱 + 温度扰动复核）
+            if consistency_check and parsed.get("ok") and (
+                parsed.get("verdict") == "EXACT_MATCH" or (idx == 1 and float(parsed.get("confidence") or 0.0) >= 0.70)
+            ):
+                sc_votes = [parsed]
+                q_variants = [list(reversed(q_frames)), q_frames[1:] + q_frames[:1]]
+                for r_idx, (qv, temp_v) in enumerate(zip(q_variants, (0.15, 0.25)), 2):
+                    try:
+                        r_imgs = _make_evidence_images(qv, list(reversed(previews)) if r_idx == 2 else previews, header)
+                        r_json, r_usage, r_dt = self._chat_completion_json(
+                            system_prompt="You are an independent forensic verifier (Cross-Check Round). Output STRICT JSON ONLY.",
+                            user_content=[{"type": "text", "text": prompt}, *r_imgs],
+                            temperature=temp_v,
+                        )
+                        r_parsed = parse_v14_forensic_verdict(json.dumps(r_json, ensure_ascii=False))
+                        sc_votes.append(r_parsed)
+                        total_prompt_tok += int((r_usage or {}).get("prompt_tokens") or 0)
+                        total_comp_tok += int((r_usage or {}).get("completion_tokens") or 0)
+                        total_latency += float(r_dt or 0.0)
+                    except Exception:
+                        pass
+                if len(sc_votes) >= 2:
+                    agg = aggregate_self_consistency_votes(sc_votes, min_consensus=0.66)
+                    parsed = {
+                        **parsed,
+                        "verdict": agg["verdict"],
+                        "confidence": agg["confidence"],
+                        "auto_eligible": agg["auto_eligible"],
+                        "guardrail_triggered": agg.get("guardrail_triggered"),
+                        "self_consistency": {
+                            "vote_count": agg.get("vote_count"),
+                            "votes": agg.get("votes"),
+                            "consensus_ratio": agg.get("consensus_ratio"),
+                        },
+                    }
+
             parsed["index"] = idx
             parsed["scene_id"] = cand.get("scene_id")
             parsed["title"] = cand.get("title")
             assessments.append(parsed)
-            evaluated.append((cand, parsed, b64_url))
+            evaluated.append((cand, parsed, ""))
 
         if not evaluated:
             return {"source": "vlm_skipped_no_previews", "verdict": "UNCERTAIN", "auto_eligible": False}
@@ -1393,30 +1450,42 @@ class VLMJudgeClient:
         uncertain_hits.sort(key=lambda x: float(x[1]["confidence"]), reverse=True)
 
         chosen_item = None
+        duel_result: dict[str, Any] | None = None
         pool = exact_hits if exact_hits else uncertain_hits
-        if len(pool) >= 2 and abs(float(pool[0][1]["confidence"]) - float(pool[1][1]["confidence"])) <= 0.10:
+        if len(pool) >= 2 and abs(float(pool[0][1]["confidence"]) - float(pool[1][1]["confidence"])) <= 0.12:
             cand_a, res_a, _ = pool[0]
             cand_b, res_b, _ = pool[1]
             duel_prompt = build_pairwise_duel_prompt(cand_a, cand_b)
-            duel_img = build_4x2_evidence_collage(
-                q_frames,
-                [str(resolve_path(p)) for p in (cand_a.get("previews") or [])[:2]]
-                + [str(resolve_path(p)) for p in (cand_b.get("previews") or [])[:2]],
-                metadata_header=f"DUEL A={cand_a.get('scene_id')} vs B={cand_b.get('scene_id')}",
-            )
-            duel_b64 = "data:image/jpeg;base64," + base64.b64encode(duel_img).decode("ascii")
+            a_prevs = [str(resolve_path(p)) for p in (cand_a.get("previews") or [])[:4]]
+            b_prevs = [str(resolve_path(p)) for p in (cand_b.get("previews") or [])[:4]]
+            if hd_multiview:
+                q_jpg = build_hd_2x2_panel(q_frames, header=f"QUERY ({task_id})")
+                a_jpg = build_hd_2x2_panel(a_prevs, header=f"CANDIDATE A: {cand_a.get('scene_id')}")
+                b_jpg = build_hd_2x2_panel(b_prevs, header=f"CANDIDATE B: {cand_b.get('scene_id')}")
+                duel_imgs = [
+                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(q_jpg).decode("ascii")}},
+                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(a_jpg).decode("ascii")}},
+                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(b_jpg).decode("ascii")}},
+                ]
+                duel_prompt += "\n[Visual Layout] Image 1 = Query; Image 2 = Candidate A; Image 3 = Candidate B."
+            else:
+                duel_img = build_4x2_evidence_collage(
+                    q_frames,
+                    a_prevs[:2] + b_prevs[:2],
+                    metadata_header=f"DUEL A={cand_a.get('scene_id')} vs B={cand_b.get('scene_id')}",
+                )
+                duel_imgs = [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(duel_img).decode("ascii")}}]
             try:
                 duel_json, d_usage, d_dt = self._chat_completion_json(
                     system_prompt="Compare Candidate A vs Candidate B. Output STRICT JSON ONLY.",
-                    user_content=[
-                        {"type": "text", "text": duel_prompt},
-                        {"type": "image_url", "image_url": {"url": duel_b64}},
-                    ],
+                    user_content=[{"type": "text", "text": duel_prompt}, *duel_imgs],
+                    temperature=0.1,
                 )
                 total_prompt_tok += int((d_usage or {}).get("prompt_tokens") or 0)
                 total_comp_tok += int((d_usage or {}).get("completion_tokens") or 0)
                 total_latency += float(d_dt or 0.0)
-                winner = str(duel_json.get("winner") or "").upper()
+                duel_result = parse_pairwise_duel_verdict(json.dumps(duel_json, ensure_ascii=False))
+                winner = duel_result.get("winner") or "NEITHER"
                 if winner == "B":
                     chosen_item = pool[1]
                 elif winner == "A":
@@ -1431,7 +1500,7 @@ class VLMJudgeClient:
             cand, cres, _ = chosen_item
             out = {
                 "source": "vlm_judge",
-                "judge_mode": "v14_forensic_court",
+                "judge_mode": "v14_forensic_court_hd_sc" if hd_multiview else "v14_forensic_court",
                 "verdict": cres["verdict"],
                 "raw_verdict": cres["verdict"],
                 "confidence": cres["confidence"],
@@ -1442,6 +1511,8 @@ class VLMJudgeClient:
                 "matched_title": cand.get("title"),
                 "dimensions": cres.get("dimensions"),
                 "counterfactual_contradictions": cres.get("counterfactual_contradictions") or [],
+                "self_consistency": cres.get("self_consistency"),
+                "pairwise_duel": duel_result,
                 "assessments": assessments,
                 "open_set_out_of_catalog": False,
             }
@@ -1450,7 +1521,7 @@ class VLMJudgeClient:
             top_res = evaluated[0][1]
             out = {
                 "source": "vlm_judge",
-                "judge_mode": "v14_forensic_court",
+                "judge_mode": "v14_forensic_court_hd_sc" if hd_multiview else "v14_forensic_court",
                 "verdict": "NONE_MATCH",
                 "raw_verdict": "OUT_OF_CATALOG" if has_ooc else "REJECTED",
                 "confidence": top_res["confidence"],
@@ -1459,6 +1530,7 @@ class VLMJudgeClient:
                 "matched_candidate_index": None,
                 "matched_scene_id": None,
                 "matched_title": None,
+                "pairwise_duel": duel_result,
                 "assessments": assessments,
                 "open_set_out_of_catalog": has_ooc,
             }
@@ -1466,12 +1538,13 @@ class VLMJudgeClient:
         out["model"] = self.config.model
         out["provider"] = self.config.provider
         out["pairwise"] = True
+        out["hd_multiview"] = hd_multiview
         out["pairs_evaluated"] = len(evaluated)
         out["usage"] = {"prompt_tokens": total_prompt_tok, "completion_tokens": total_comp_tok}
         out["latency_s"] = round(total_latency, 2)
         if use_cache and self.cache is not None:
             self.cache.set(
-                "candidate_judge_v14", self.config.model, "v14_court_v1", digest_key,
+                "candidate_judge_v14", self.config.model, cache_ver, digest_key,
                 out, usage=out["usage"], latency_s=total_latency,
             )
         return out
@@ -1510,6 +1583,7 @@ class VLMJudgeClient:
                 watermarks=watermarks,
                 use_cache=use_cache,
                 force_refresh=force_refresh,
+                consistency_check=consistency_check,
                 user_notes=user_notes,
             )
 
