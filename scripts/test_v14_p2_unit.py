@@ -128,7 +128,7 @@ class TestV14P2Complete(unittest.TestCase):
                 model="qwen3.6-35b-test",
                 cache_path=td_p / "vlm_cache.sqlite",
             )
-            client = VLMJudgeClient(cfg)
+            client = VLMJudgeClient(cfg, tier="precision_max")
 
             # 模拟调用序列：
             # Cand 1: 1 次初审 + 2 次 Self-Consistency 复核 (EXACT_MATCH, conf=0.92)

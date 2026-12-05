@@ -1320,7 +1320,11 @@ class VLMJudgeClient:
             )
 
         assert self.config is not None
-        hd_multiview = bool(consistency_check or os.environ.get("V14_HD_MULTIVIEW", "0") == "1")
+        sc_enabled = bool(
+            consistency_check
+            and (self.tier == "precision_max" or os.environ.get("V14_SELF_CONSISTENCY", "0") == "1")
+        )
+        hd_multiview = bool(sc_enabled or os.environ.get("V14_HD_MULTIVIEW", "0") == "1")
         cache_ver = "v14_court_v2_hd_sc" if hd_multiview else "v14_court_v1"
         q_frames = [str(resolve_path(p)) for p in frame_paths[:4]]
         cand_digests: list[str] = []
@@ -1382,7 +1386,6 @@ class VLMJudgeClient:
                 raw_json, usage, dt = self._chat_completion_json(
                     system_prompt="You are a forensic video-scene verification judge. Output STRICT JSON ONLY.",
                     user_content=[{"type": "text", "text": prompt}, *img_blocks],
-                    temperature=0.1,
                 )
                 parsed = parse_v14_forensic_verdict(json.dumps(raw_json, ensure_ascii=False))
                 total_prompt_tok += int((usage or {}).get("prompt_tokens") or 0)
@@ -1399,8 +1402,8 @@ class VLMJudgeClient:
                     "counterfactual_contradictions": [],
                 }
 
-            # Self-Consistency 3 轮共识校验（35B 重判模式下对 EXACT_MATCH 或高置信候选做视角打乱 + 温度扰动复核）
-            if consistency_check and parsed.get("ok") and (
+            # Self-Consistency 3 轮共识校验（35B precision_max 或显式开启 V14_SELF_CONSISTENCY=1 时触发）
+            if sc_enabled and parsed.get("ok") and (
                 parsed.get("verdict") == "EXACT_MATCH" or (idx == 1 and float(parsed.get("confidence") or 0.0) >= 0.70)
             ):
                 sc_votes = [parsed]
@@ -1479,7 +1482,6 @@ class VLMJudgeClient:
                 duel_json, d_usage, d_dt = self._chat_completion_json(
                     system_prompt="Compare Candidate A vs Candidate B. Output STRICT JSON ONLY.",
                     user_content=[{"type": "text", "text": duel_prompt}, *duel_imgs],
-                    temperature=0.1,
                 )
                 total_prompt_tok += int((d_usage or {}).get("prompt_tokens") or 0)
                 total_comp_tok += int((d_usage or {}).get("completion_tokens") or 0)
@@ -1500,7 +1502,7 @@ class VLMJudgeClient:
             cand, cres, _ = chosen_item
             out = {
                 "source": "vlm_judge",
-                "judge_mode": "v14_forensic_court_hd_sc" if hd_multiview else "v14_forensic_court",
+                "judge_mode": "v14_forensic_court",
                 "verdict": cres["verdict"],
                 "raw_verdict": cres["verdict"],
                 "confidence": cres["confidence"],
@@ -1521,7 +1523,7 @@ class VLMJudgeClient:
             top_res = evaluated[0][1]
             out = {
                 "source": "vlm_judge",
-                "judge_mode": "v14_forensic_court_hd_sc" if hd_multiview else "v14_forensic_court",
+                "judge_mode": "v14_forensic_court",
                 "verdict": "NONE_MATCH",
                 "raw_verdict": "OUT_OF_CATALOG" if has_ooc else "REJECTED",
                 "confidence": top_res["confidence"],
